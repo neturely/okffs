@@ -23,7 +23,7 @@ export const description =
 
 export const inputSchema = z.object({
   set: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe("Map of okffs env var name → value to set, e.g. { OKFFS_BASE_BRANCH: \"develop\", OKFFS_AUTO_PR: \"true\" }. Booleans are the strings \"true\"/\"false\"."),
   declined: z

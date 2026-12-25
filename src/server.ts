@@ -18,7 +18,7 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { toolInputJsonSchema } from "./tool_schema.js";
 import { isNewer } from "./version.js";
 
 import * as createIssue from "./tools/create_issue.js";
@@ -192,7 +192,7 @@ export async function startServer(): Promise<void> {
         return {
           name: t.name,
           description,
-          inputSchema: zodToJsonSchema(t.inputSchema),
+          inputSchema: toolInputJsonSchema(t.inputSchema),
         };
       })
     ),
