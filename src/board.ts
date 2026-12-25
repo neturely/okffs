@@ -9,6 +9,8 @@
 // `boardError`. Field writes are always non-fatal.
 
 import { config } from "./config.js";
+import { BOARD_UNAVAILABLE, CloudUnavailableError } from "./cloud.js";
+import { setIssueFieldByName, summarizeGitHubError } from "./github.js";
 import {
   addIssueToProject,
   getProjectMetadata,
@@ -22,7 +24,7 @@ import {
 export type BoardFieldOutcome = { applied: string } | { skipped: string };
 
 export interface BoardAddResult {
-  itemId: string;
+  itemId: string | null; // null when the board is unreachable from a cloud session (#373)
   priority: BoardFieldOutcome | null; // null when no priority was requested
   effort: BoardFieldOutcome | null;
 }
@@ -122,15 +124,38 @@ async function applyBoardSingleSelect(
   }
 }
 
+// Cloud sessions only (#373): set Priority/Effort as an org Issue Field over REST.
+async function applyIssueField(issueNumber: number, label: string, value: string): Promise<BoardFieldOutcome> {
+  try {
+    if (await setIssueFieldByName(issueNumber, label, value)) return { applied: value };
+    return { skipped: `no recent issue in this repo has a ${label} value, so okffs can't look the field up from a cloud session. Set it on GitHub.` };
+  } catch (err) {
+    return { skipped: `write failed — ${summarizeGitHubError(err)}` };
+  }
+}
+
 // Add an issue to the configured board and set Priority/Effort. Throws if the add
-// itself fails (caller catches into boardError). Field writes never throw. Does
-// NOT set the initial Status — that must run after any draft PR (see
+// itself fails (caller catches into boardError). Field writes never throw.
+// In a Claude cloud session the board can't be reached at all: itemId is null, and
+// Priority/Effort are set on the issue itself (REST Issue Fields) instead (#373).
+// Does NOT set the initial Status — that must run after any draft PR (see
 // applyInitialStatus) so it wins GitHub's linked-PR "In Progress" promotion (#103).
 export async function addIssueToBoard(
   issueNodeId: string,
-  opts: { priority?: string | null; effort?: string | null }
+  opts: { priority?: string | null; effort?: string | null },
+  issueNumber: number
 ): Promise<BoardAddResult> {
-  const itemId = await addIssueToProject(issueNodeId);
+  let itemId: string;
+  try {
+    itemId = await addIssueToProject(issueNodeId);
+  } catch (err) {
+    if (!(err instanceof CloudUnavailableError)) throw err;
+    return {
+      itemId: null,
+      priority: opts.priority ? await applyIssueField(issueNumber, "Priority", opts.priority) : null,
+      effort: opts.effort ? await applyIssueField(issueNumber, "Effort", opts.effort) : null,
+    };
+  }
   let priority: BoardFieldOutcome | null = null;
   let effort: BoardFieldOutcome | null = null;
   if (opts.priority || opts.effort) {
@@ -149,7 +174,8 @@ export async function addIssueToBoard(
 // No-op (returns nulls) when the env var is unset. Non-fatal: any miss is returned
 // as `skipped` and warned to stderr. Call AFTER the draft PR so it wins the race
 // with GitHub's linked-PR automation (#103).
-export async function applyInitialStatus(itemId: string): Promise<InitialStatusResult> {
+export async function applyInitialStatus(itemId: string | null): Promise<InitialStatusResult> {
+  if (!itemId) return { applied: null, skipped: null };
   if (!config.projectInitialStatus) return { applied: null, skipped: null };
   const wanted = config.projectInitialStatus;
   try {
@@ -176,6 +202,7 @@ export async function applyInitialStatus(itemId: string): Promise<InitialStatusR
 // (batch tools nest board lines under their per-issue entry).
 export function renderBoardLines(args: {
   addedToBoard: boolean;
+  boardUnavailable?: boolean; // cloud session: fields set on the issue, no card placed
   boardError: string | null;
   requestedPriority?: string | null;
   priority: BoardFieldOutcome | null;
@@ -188,13 +215,18 @@ export function renderBoardLines(args: {
   const ind = args.indent ?? "";
   const lines: string[] = [];
 
-  if (args.addedToBoard) {
+  if (args.addedToBoard || args.boardUnavailable) {
     const bits = [
       args.priority && "applied" in args.priority ? `priority: ${args.priority.applied}` : null,
       args.effort && "applied" in args.effort ? `effort: ${args.effort.applied}` : null,
       args.initialStatus?.applied ? `status: ${args.initialStatus.applied}` : null,
     ].filter(Boolean);
-    lines.push(`${ind}Board: added to the project${bits.length ? ` (${bits.join(", ")})` : ""}`);
+    if (args.addedToBoard) {
+      lines.push(`${ind}Board: added to the project${bits.length ? ` (${bits.join(", ")})` : ""}`);
+    } else {
+      lines.push(`${ind}Board: skipped — ${BOARD_UNAVAILABLE}`);
+      if (bits.length) lines.push(`${ind}Set on the issue: ${bits.join(", ")}`);
+    }
 
     // Surface any requested-but-not-applied field so an enabled board step is
     // never silently dropped (the issue is still created fine) — see #146.

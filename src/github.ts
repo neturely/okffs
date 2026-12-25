@@ -2,6 +2,23 @@ import { execFileSync } from "node:child_process";
 import { config } from "./config.js";
 import { isPrCreateRaceError, describeFetchError, isNetworkRequestError } from "./github_errors.js";
 import { parseOwnerRepo } from "./remote.js";
+import { pushNewBranch } from "./git.js";
+import {
+  CLOUD_TOKEN_PLACEHOLDER,
+  CloudUnavailableError,
+  buildCloudReview,
+  fieldIdsFromIssues,
+  isCloudGraphqlRefusal,
+  isCloudPathRefusal,
+  isCloudSession,
+  newReleaseUrl,
+  parseCloudThreadId,
+  singleSelectValues,
+  type CloudReviewThread,
+  type RestIssueFieldValue,
+  type RestReview,
+  type RestReviewComment,
+} from "./cloud.js";
 
 const BASE = "https://api.github.com";
 
@@ -26,7 +43,11 @@ function tryExec(cmd: string, args: string[]): string | null {
  * CLI (`gh auth token`) so users already signed in with `gh` need no setup.
  */
 function resolveToken(): string | null {
-  return process.env.GITHUB_TOKEN || tryExec("gh", ["auth", "token"]);
+  return (
+    process.env.GITHUB_TOKEN ||
+    tryExec("gh", ["auth", "token"]) ||
+    (isCloudSession() ? CLOUD_TOKEN_PLACEHOLDER : null)
+  );
 }
 
 // parseOwnerRepo lives in remote.ts (pure, shared with cli/probe.ts — #259).
@@ -144,6 +165,25 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** POST to a cloud-only pull-request route (#373). Only success matters; the body may be empty. */
+async function cloudPullRequestAction(prNumber: number, action: string): Promise<void> {
+  const res = await timedFetch(`${BASE}/repos/${owner}/${repo}/pulls/${prNumber}/ccr/${action}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" },
+  }, false);
+  if (!res.ok) throw new Error(`GitHub API error ${res.status}: ${await res.text()}`);
+}
+
+/** Every page of a REST list. */
+async function requestAll<T>(path: string): Promise<T[]> {
+  const all: T[] = [];
+  for (let page = 1; ; page++) {
+    const batch = await request<T[]>(`${path}?per_page=100&page=${page}`);
+    all.push(...batch);
+    if (batch.length < 100) return all;
+  }
+}
+
 export async function graphqlRequest<T>(query: string, variables: Record<string, unknown>): Promise<T> {
   // GraphQL is always POST, and mutations can't safely be retried — timeout only.
   const res = await timedFetch(`${BASE}/graphql`, {
@@ -224,10 +264,15 @@ export async function getRef(ref: string): Promise<{ object: { sha: string } }> 
 }
 
 export async function createBranch(branchName: string, sha: string): Promise<void> {
-  await request(`/repos/${owner}/${repo}/git/refs`, {
-    method: "POST",
-    body: JSON.stringify({ ref: `refs/heads/${branchName}`, sha }),
-  });
+  try {
+    await request(`/repos/${owner}/${repo}/git/refs`, {
+      method: "POST",
+      body: JSON.stringify({ ref: `refs/heads/${branchName}`, sha }),
+    });
+  } catch (err) {
+    if (!isCloudPathRefusal(err)) throw err;
+    pushNewBranch(branchName, sha); // cloud sessions allow branch pushes (#373)
+  }
 }
 
 export interface IssueSummary {
@@ -236,18 +281,26 @@ export interface IssueSummary {
   html_url: string;
   body: string | null;
   type: string | null; // native GitHub Issue Type name (e.g. Task/Bug/Feature), if set
+  fieldValues: Map<string, string>; // org Issue Field values by lowercased name, when GitHub returns them
 }
 
 export async function listIssues(): Promise<IssueSummary[]> {
   // The issues endpoint also returns pull requests; filter them out via the
   // pull_request field that only PRs carry. Issue objects carry `type: {name}`
   // (org-level native Issue Type) when the org defines types and one is set.
-  const raw = await request<Array<Omit<IssueSummary, "type"> & { pull_request?: unknown; type?: { name: string } | null }>>(
+  const raw = await request<Array<Omit<IssueSummary, "type" | "fieldValues"> & { pull_request?: unknown; type?: { name: string } | null; issue_field_values?: RestIssueFieldValue[] | null }>>(
     `/repos/${owner}/${repo}/issues?state=open&per_page=100`
   );
   return raw
     .filter((i) => !i.pull_request)
-    .map(({ number, title, html_url, body, type }) => ({ number, title, html_url, body, type: type?.name ?? null }));
+    .map(({ number, title, html_url, body, type, issue_field_values }) => ({
+      number,
+      title,
+      html_url,
+      body,
+      type: type?.name ?? null,
+      fieldValues: singleSelectValues(issue_field_values),
+    }));
 }
 
 // Read the org's native Issue Types (Task/Bug/Feature/…). Org-level: 404s on a
@@ -255,7 +308,31 @@ export async function listIssues(): Promise<IssueSummary[]> {
 // "types unavailable" and skip cleanly (mirrors the Projects / org Issue Field
 // gating). Returns the raw list; issue_types.ts memoizes + filters to enabled.
 export async function getOrgIssueTypes(): Promise<Array<{ name: string; is_enabled: boolean }>> {
-  return request(`/orgs/${owner}/issue-types`);
+  try {
+    return await request(`/orgs/${owner}/issue-types`);
+  } catch (err) {
+    if (!isCloudPathRefusal(err)) throw err;
+    return request(`/repos/${owner}/${repo}/issue-types`); // same list, repo-scoped (#373)
+  }
+}
+
+/**
+ * Set an org-level Issue Field (Priority, Effort, …) through REST, for cloud
+ * sessions where the GraphQL route is refused (#373). The field's id is learned
+ * from values already set on this repo's issues. Returns false when no issue
+ * carries the field yet, so its id can't be known.
+ */
+export async function setIssueFieldByName(issueNumber: number, fieldName: string, option: string): Promise<boolean> {
+  const recent = await request<Array<{ issue_field_values?: RestIssueFieldValue[] | null }>>(
+    `/repos/${owner}/${repo}/issues?state=all&per_page=100`
+  );
+  const fieldId = fieldIdsFromIssues(recent).get(fieldName.toLowerCase());
+  if (fieldId === undefined) return false;
+  await request(`/repos/${owner}/${repo}/issues/${issueNumber}/issue-field-values`, {
+    method: "POST",
+    body: JSON.stringify({ issue_field_values: [{ field_id: fieldId, value: option }] }),
+  });
+  return true;
 }
 
 // Set a native Issue Type on an issue by name (REST PATCH `type`). Passing null
@@ -336,10 +413,17 @@ export async function upsertIssueCommentByMarker(
   return { action: "created", url: created.html_url };
 }
 
-export async function deleteBranch(branchName: string): Promise<void> {
-  await request(`/repos/${owner}/${repo}/git/refs/heads/${branchName}`, {
-    method: "DELETE",
-  });
+/** Delete a branch. Returns false when a cloud session refuses it (#373); any other failure throws. */
+export async function deleteBranch(branchName: string): Promise<boolean> {
+  try {
+    await request(`/repos/${owner}/${repo}/git/refs/heads/${branchName}`, {
+      method: "DELETE",
+    });
+    return true;
+  } catch (err) {
+    if (isCloudPathRefusal(err)) return false;
+    throw err;
+  }
 }
 
 export async function getBranchCommits(branchName: string, baseBranch: string): Promise<Array<{ sha: string; commit: { message: string } }>> {
@@ -563,11 +647,16 @@ export async function closePullRequest(prNumber: number): Promise<void> {
 
 // Mark a draft PR ready for review. The REST update endpoint cannot change the
 // draft flag, so this uses the GraphQL markPullRequestReadyForReview mutation.
-export async function markPullRequestReady(nodeId: string): Promise<void> {
-  await graphqlRequest(
-    `mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { id } } }`,
-    { id: nodeId }
-  );
+export async function markPullRequestReady(nodeId: string, prNumber: number): Promise<void> {
+  try {
+    await graphqlRequest(
+      `mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { id } } }`,
+      { id: nodeId }
+    );
+  } catch (err) {
+    if (!isCloudGraphqlRefusal(err)) throw err;
+    await cloudPullRequestAction(prNumber, "ready_for_review");
+  }
 }
 
 export async function createDraftPullRequest(
@@ -623,6 +712,21 @@ export interface PullRequestReview {
 // review summaries for a PR. Uses GraphQL so we get thread ids and resolved
 // state, which the REST comments endpoint does not expose.
 export async function getPullRequestReview(prNumber: number): Promise<PullRequestReview> {
+  try {
+    return await getPullRequestReviewGraphql(prNumber);
+  } catch (err) {
+    if (!isCloudGraphqlRefusal(err)) throw err;
+    const pull = `/repos/${owner}/${repo}/pulls/${prNumber}`;
+    const [threads, comments, reviews] = await Promise.all([
+      request<CloudReviewThread[]>(`${pull}/ccr/review_threads`),
+      requestAll<RestReviewComment>(`${pull}/comments`),
+      requestAll<RestReview>(`${pull}/reviews`),
+    ]);
+    return buildCloudReview(prNumber, threads, comments, reviews);
+  }
+}
+
+async function getPullRequestReviewGraphql(prNumber: number): Promise<PullRequestReview> {
   const data = await graphqlRequest<{
     repository: {
       pullRequest: {
@@ -695,8 +799,11 @@ export async function replyToReviewComment(
   });
 }
 
-// Mark a review thread resolved (GraphQL — no REST equivalent).
+// Mark a review thread resolved (GraphQL — no REST equivalent, except the
+// cloud-only route, whose thread ids come from getPullRequestReview's fallback).
 export async function resolveReviewThread(threadId: string): Promise<void> {
+  const cloud = parseCloudThreadId(threadId);
+  if (cloud) return cloudPullRequestAction(cloud.prNumber, `comments/${cloud.commentId}/resolve`);
   await graphqlRequest(
     `mutation($id:ID!){ resolveReviewThread(input:{threadId:$id}){ thread{ id isResolved } } }`,
     { id: threadId }
@@ -753,10 +860,18 @@ export async function getTagSha(tag: string): Promise<string | null> {
 
 /** Create a lightweight tag at `sha` (what `on: push: tags` CI triggers on). */
 export async function createTag(tag: string, sha: string): Promise<void> {
-  await request(`/repos/${owner}/${repo}/git/refs`, {
-    method: "POST",
-    body: JSON.stringify({ ref: `refs/tags/${tag}`, sha }),
-  });
+  try {
+    await request(`/repos/${owner}/${repo}/git/refs`, {
+      method: "POST",
+      body: JSON.stringify({ ref: `refs/tags/${tag}`, sha }),
+    });
+  } catch (err) {
+    if (!isCloudPathRefusal(err)) throw err;
+    throw new CloudUnavailableError(
+      `Claude cloud sessions can't create tags. Create the tag and release here: ${newReleaseUrl(owner!, repo!, tag, sha)} ` +
+        "— or re-run promote_branch from okffs on your computer."
+    );
+  }
 }
 
 /** A file's text content at a ref, or null when it doesn't exist there. */

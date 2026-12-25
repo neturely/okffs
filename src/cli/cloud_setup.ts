@@ -1,0 +1,94 @@
+// `okffs setup --cloud` (#373, beta): write the files a repo needs so okffs works
+// in Claude cloud sessions. Non-interactive, so Claude can run it for the user
+// and open the PR. Touches only the working tree; it never commits.
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { findGitRoot } from "../env_load.js";
+import { parseCommaList } from "../config.js";
+import { isValidAppName } from "../apps.js";
+import { packageVersion } from "./banner.js";
+import { parseEnv, serializeEnv, writeEnv, type Collected } from "./env.js";
+import { CLOUD_SETTINGS_FILE, addToMcpJson, committable, defaultBranchSettings, withCloudGuidance } from "./cloud_files.js";
+
+const read = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
+
+function originHeads(root: string): string[] {
+  try {
+    const out = execFileSync("git", ["ls-remote", "--heads", "origin", "develop", "main", "master"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.split("\n").map((l) => l.split("refs/heads/")[1]).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function isGitIgnored(root: string, file: string): boolean {
+  try {
+    execFileSync("git", ["check-ignore", "-q", file], { cwd: root, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Write one directory's settings file from its .env (when present) over what the file already holds. */
+function writeSettings(dir: string, extra: Record<string, string>): Record<string, string> {
+  const path = join(dir, CLOUD_SETTINGS_FILE);
+  const current = parseEnv(path);
+  const values = committable({ ...extra, ...current.values, ...parseEnv(join(dir, ".env")).values });
+  const collected: Collected = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { state: "set" as const, value }]));
+  writeEnv(path, serializeEnv(collected, current.preamble, current.postamble, packageVersion()));
+  return values;
+}
+
+export function runCloudSetup(cwd: string = process.cwd()): number {
+  const root = findGitRoot(cwd);
+  if (!root) {
+    console.error("Run this inside a git repository.");
+    return 1;
+  }
+
+  // Validate .mcp.json before writing anything.
+  const mcpPath = join(root, ".mcp.json");
+  let mcp: string | null;
+  try {
+    mcp = addToMcpJson(read(mcpPath));
+  } catch (err) {
+    console.error(`.mcp.json could not be read (${err instanceof Error ? err.message : err}). Fix it, then run this again. Nothing was changed.`);
+    return 1;
+  }
+
+  const files: string[] = [CLOUD_SETTINGS_FILE];
+  const values = writeSettings(root, defaultBranchSettings(originHeads(root)));
+  for (const app of parseCommaList(values.OKFFS_APPS).map((a) => a.toLowerCase()).filter(isValidAppName)) {
+    if (!existsSync(join(root, app))) continue;
+    writeSettings(join(root, app), { OKFFS_APP: app });
+    files.push(`${app}/${CLOUD_SETTINGS_FILE}`);
+  }
+
+  if (mcp) {
+    writeFileSync(mcpPath, mcp, "utf8");
+    files.push(".mcp.json");
+  }
+
+  const guide = !existsSync(join(root, "CLAUDE.md")) && existsSync(join(root, ".claude/CLAUDE.md")) ? ".claude/CLAUDE.md" : "CLAUDE.md";
+  writeFileSync(join(root, guide), withCloudGuidance(read(join(root, guide))), "utf8");
+  files.push(guide);
+
+  const ignored = [...files, ".mcp.json"].filter((f, i, all) => all.indexOf(f) === i && existsSync(join(root, f)) && isGitIgnored(root, f));
+  console.log(
+    [
+      "okffs is ready for Claude cloud sessions (beta) once these files are merged:",
+      ...files.map((f) => `  ${f}`),
+      "",
+      "Settings, used only in cloud sessions:",
+      ...(Object.keys(values).length ? Object.entries(values).map(([k, v]) => `  ${k}=${v}`) : ["  (none — okffs's defaults apply)"]),
+      "",
+      ...(ignored.length ? [`⚠ Ignored by .gitignore, so cloud sessions won't see: ${ignored.join(", ")}. Un-ignore them if you want them there.`, ""] : []),
+      "No token is included; Claude's cloud signs in to GitHub for you.",
+      "Next: review these files, commit them on a branch and open a pull request.",
+    ].join("\n")
+  );
+  return 0;
+}

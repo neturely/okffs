@@ -14,6 +14,7 @@ import {
   repo,
 } from "../github.js";
 import { config } from "../config.js";
+import { branchNotDeletedNote } from "../cloud.js";
 
 export const name = "close_issue";
 
@@ -37,6 +38,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   // linger (#162). Clean them up — but ONLY when it's a *draft* PR over an
   // untouched branch. A ready PR, or any branch with real commits, is left alone.
   let cleanedUp = false;
+  let branchNote = "";
   if (branchName && config.autoPR) {
     try {
       const pr = await getOpenPullRequestForBranch(branchName);
@@ -45,10 +47,11 @@ export async function handler(input: z.infer<typeof inputSchema>) {
         const commits = await getBranchCommits(branchName, base);
         if (isUntouchedBranch(commits)) {
           await closePullRequest(pr.number);
-          await deleteBranch(branchName);
+          const deleted = await deleteBranch(branchName);
+          if (!deleted) branchNote = ` ${branchNotDeletedNote(owner!, repo!, branchName)}`;
           await addIssueComment(
             input.issue_number,
-            `Issue closed with no work on \`${branchName}\` — closed the empty draft PR #${pr.number} and deleted the branch.`
+            `Issue closed with no work on \`${branchName}\` — closed the empty draft PR #${pr.number}${deleted ? " and deleted the branch." : `.${branchNote}`}`
           );
           cleanedUp = true;
         }
@@ -77,7 +80,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   // single source of auto-changelog entries — firing here too produced
   // duplicates (the PR already logged the change).
 
-  const note = cleanedUp ? " Empty draft PR and branch cleaned up." : "";
+  const note = cleanedUp ? (branchNote ? ` Empty draft PR closed.${branchNote}` : " Empty draft PR and branch cleaned up.") : "";
   return {
     content: [{ type: "text" as const, text: `Issue #${input.issue_number} closed.${note}\n\n💡 Tip: run /clear to reset Claude Code context and save tokens before starting the next issue.` }],
   };

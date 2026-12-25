@@ -13,6 +13,7 @@ import {
   type PullRequestSummary,
 } from "../github.js";
 import { config } from "../config.js";
+import { BOARD_UNAVAILABLE, CloudUnavailableError } from "../cloud.js";
 import { appFromLabels } from "../multisite.js";
 import { getProjectFieldsByIssueNumber, getOrgIssueFieldValuesByNumber } from "../projects.js";
 import { summarizeReviewThreads, renderReviewGateWarning } from "../review_gate.js";
@@ -57,6 +58,7 @@ export async function handler(_input: z.infer<typeof inputSchema>) {
   let projectStatus = new Map<number, string>();
   let priorityByIssue = new Map<number, string>();
   let effortByIssue = new Map<number, string>();
+  let boardUnavailable = false;
   if (config.projectEnabled && config.projectId) {
     try {
       const fields = await getProjectFieldsByIssueNumber();
@@ -66,11 +68,21 @@ export async function handler(_input: z.infer<typeof inputSchema>) {
         if (f.effort) effortByIssue.set(num, f.effort);
       }
     } catch (err) {
+      if (err instanceof CloudUnavailableError) {
+        // Priority/Effort still come with the issues themselves (#373).
+        boardUnavailable = true;
+        for (const i of issues) {
+          const p = i.fieldValues.get("priority");
+          const e = i.fieldValues.get("effort");
+          if (p) priorityByIssue.set(i.number, p);
+          if (e) effortByIssue.set(i.number, e);
+        }
+      }
       console.warn("[okffs] Failed to fetch project fields:", err instanceof Error ? err.message : err);
     }
     // Org-level Issue Field values (Priority/Effort on Neturely-style boards).
     // Needs the org permission, so only attempt when opted into a classic PAT.
-    if (config.classicPat) {
+    if (config.classicPat && !boardUnavailable) {
       try {
         const orgValues = await getOrgIssueFieldValuesByNumber();
         for (const [num, vals] of orgValues) {
@@ -89,6 +101,7 @@ export async function handler(_input: z.infer<typeof inputSchema>) {
   // issue list is empty — it is exactly the "everything merged, gate waiting"
   // moment when someone looks here (#302).
   const gateLines = await releaseGateLines(prs);
+  if (boardUnavailable) gateLines.push(`Board columns not shown — ${BOARD_UNAVAILABLE}`, "");
 
   if (issues.length === 0) {
     return {

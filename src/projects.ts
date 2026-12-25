@@ -8,6 +8,7 @@
 
 import { graphqlRequest, owner, repo } from "./github.js";
 import { config } from "./config.js";
+import { asBoardError, CloudUnavailableError, isCloudGraphqlRefusal } from "./cloud.js";
 import {
   pickProjectItem,
   mapProjectFieldsByIssue,
@@ -44,6 +45,8 @@ async function projectCall<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
+    // A cloud session's refusal isn't a token-scope problem, so say so (#373).
+    if (isCloudGraphqlRefusal(err)) throw asBoardError(err);
     const msg = err instanceof Error ? err.message : String(err);
     if (/\b403\b|FORBIDDEN|INSUFFICIENT_SCOPES|not accessible|requires .*\bproject\b/i.test(msg)) {
       throw new Error(
@@ -206,6 +209,9 @@ async function orgFieldCall<T>(fn: () => Promise<T>): Promise<T> {
     try {
       return await fn();
     } catch (err) {
+      if (isCloudGraphqlRefusal(err)) {
+        throw new CloudUnavailableError("[okffs] The GraphQL route for org Issue Fields isn't available in Claude cloud sessions.");
+      }
       const msg = err instanceof Error ? err.message : String(err);
       if (isOrgFieldPermissionError(msg)) {
         throw new Error(

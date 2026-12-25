@@ -163,6 +163,32 @@ repo/
 
 **Migrating an existing repo.** Only needed when you turn multisite on. Move each app's changelog, `.changes/unreleased/` fragments and version file under its directory; okffs warns at startup about pending root fragments no app release would assemble, an `OKFFS_APP` missing from `OKFFS_APPS`, and a root session with a registry but no `OKFFS_APP`. Existing `vX.Y.Z` tags stay as they are; an app's first release links its tag rather than a compare range. Single-site users need do nothing.
 
+## Claude cloud sessions (beta)
+
+okffs also runs in [Claude cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web), including the threads of a Claude project. **This is a beta feature that is still being tested.** Local use is unchanged: okffs detects a cloud session by itself, always tries the normal GitHub route first, and uses a cloud route only when the session refuses the normal one.
+
+**Set up a repo once.** Paste this into Claude, on your computer or in the cloud:
+
+> Set up okffs for Claude cloud in this repo: run `npx -y @neturely/okffs@latest setup --cloud`, show me what changed, then open a pull request with those files.
+
+Merge that pull request and you're done. There is nothing to add to the cloud environment, and no token is needed because Claude's cloud signs in to GitHub for you. The command writes three files:
+
+| File | What it's for |
+|---|---|
+| `.okffs-cloud` | Your okffs settings, copied from `.env` without the token. Read only in cloud sessions, so it never affects local use |
+| `.mcp.json` | Starts okffs in ordinary cloud sessions (left alone if okffs is already there) |
+| `CLAUDE.md` | A short marked note telling Claude how to run okffs in project threads, which don't start `.mcp.json` servers |
+
+The files are committed, so check them before merging, especially in a public repo.
+
+**What can't work in the cloud.** Claude's cloud [blocks these for every tool](https://code.claude.com/docs/en/cloud-environments#github-proxy), so okffs tells you and gives a link where one helps:
+
+- moving or adding cards on the Projects board (Priority, Effort and Issue Type still work)
+- creating tags and releases
+- deleting branches
+
+**Running a tool from the shell** works anywhere: `npx @neturely/okffs tools` lists the tools, and `npx @neturely/okffs call get_issue '{"issue_number": 42}'` runs one.
+
 ## Configuration
 
 The quickest way to configure okffs is the wizard — `npx @neturely/okffs setup` — which writes and maintains the `.env` described below for you. The rest of this section documents what it (or you, by hand) can set.

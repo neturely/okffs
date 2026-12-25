@@ -11,10 +11,12 @@ import "../env_bootstrap.js";
 import { pathToFileURL } from "node:url";
 
 import { runSetup } from "./setup.js";
+import { runCloudSetup } from "./cloud_setup.js";
+import { runCall, runTools } from "./call.js";
 import { packageVersion } from "./banner.js";
 
 /** Subcommands that route to the CLI rather than the MCP server. */
-export const SUBCOMMANDS = new Set(["setup", "login"]);
+export const SUBCOMMANDS = new Set(["setup", "login", "tools", "call"]);
 const HELP_FLAGS = new Set(["help", "--help", "-h"]);
 const VERSION_FLAGS = new Set(["--version", "-v"]);
 
@@ -43,7 +45,11 @@ export async function runCli(args: string[]): Promise<number> {
 
   switch (sub) {
     case "setup":
-      return runSetup(rest);
+      return rest.includes("--cloud") ? runCloudSetup() : runSetup(rest);
+    case "tools":
+      return runTools(rest);
+    case "call":
+      return runCall(rest);
     case "login":
       console.error(
         "`okffs login` (OAuth Device Flow) isn't implemented yet.\n" +
@@ -67,6 +73,9 @@ function printHelp(): void {
       "",
       "Commands:",
       "  setup            Interactive wizard to create/update .env (run in a repo)",
+      "  setup --cloud    Prepare this repo for Claude cloud sessions (beta)",
+      "  tools [name]     List okffs's tools, or show one tool's arguments",
+      "  call <tool> ...  Run one tool with JSON arguments",
       "  login            (coming soon) OAuth Device Flow sign-in",
       "",
       "Flags:",
