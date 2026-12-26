@@ -1,32 +1,89 @@
-# THROWAWAY PROTOTYPE, only on a test branch, approved by the repo owner on
-# 2026-12-26. Contains no publish step. Tests which steps a workflow can do when
-# a Claude cloud session asks for them. Refuses any name not starting okffs-bridge-.
-name: okffs bridge prototype
-run-name: okffs-bridge ${{ inputs.request_id }}
+# THROWAWAY TEST COPY of okffs-cloud.yml. Never publishes; releases are drafts only.
+# Written by `okffs setup --cloud` (beta). Running that command again replaces this file.
+#
+# What it does: Claude cloud sessions can't create tags or releases, or delete
+# branches. With this file on your default branch, okffs asks GitHub Actions to do
+# those steps instead. Merging it is how you allow that. Delete it to turn it off.
+name: okffs cloud
+run-name: "okffs: ${{ inputs.step }} ${{ inputs.name }}"
+
 on:
   workflow_dispatch:
     inputs:
-      request_id: { required: true, type: string }
-      op: { required: true, type: string }
-      arg: { required: true, type: string }
+      step:
+        description: What to do
+        required: true
+        type: choice
+        options: [delete-branch, create-tag, create-release]
+      name:
+        description: The branch or tag name
+        required: true
+        type: string
+      sha:
+        description: The commit to tag (create-tag)
+        type: string
+      title:
+        description: The release title (create-release)
+        type: string
+      notes:
+        description: The release notes (create-release)
+        type: string
+      prerelease:
+        description: Mark it as a pre-release (create-release)
+        type: boolean
+        default: false
+
 permissions:
   contents: write
+
 jobs:
-  bridge:
+  okffs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - env:
+      - name: Do the step
+        shell: bash
+        env:
+          # Branches this workflow never deletes, besides protected ones.
+          KEEP: "main master develop"
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
-          OP: ${{ inputs.op }}
-          ARG: ${{ inputs.arg }}
+          STEP: ${{ inputs.step }}
+          NAME: ${{ inputs.name }}
+          SHA: ${{ inputs.sha }}
+          TITLE: ${{ inputs.title }}
+          NOTES: ${{ inputs.notes }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          case "$ARG" in okffs-bridge-*|okffs-cloud-test-multi|397-health-cloud-test-multi-app-safe|release/health-0.2.0|378-publish-releases-automatically-on-merge|395-close-the-pull-request-when|okffs-cloud-bridge-test) ;; *) echo "refused: $ARG"; exit 1;; esac
-          case "$OP" in
-            delete_branch) gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$ARG" ;;
-            create_tag) gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$ARG" -f sha="$GITHUB_SHA" -q .ref ;;
-            delete_tag) gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$ARG" ;;
-            board) gh api graphql -f query='query($o:String!){organization(login:$o){projectsV2(first:5){totalCount}}}' -f o="$GITHUB_REPOSITORY_OWNER" ;;
-            *) exit 1 ;;
+          stop() { echo "::error title=okffs::$1"; exit 1; }
+          github_said() { stop "GitHub answered: $(tr '\r\n' '  ' <<< "$1" | cut -c1-300)"; }
+          api="repos/$GITHUB_REPOSITORY"
+
+          [[ "$NAME" =~ ^[A-Za-z0-9._/-]+$ && "$NAME" != *..* ]] || stop "The name has characters this workflow doesn't accept."
+
+          case "$STEP" in
+            delete-branch)
+              for branch in $KEEP "$DEFAULT_BRANCH"; do
+                [[ "$NAME" != "$branch" ]] || stop "$NAME is a long-lived branch, so it is never deleted."
+              done
+              if ! protected=$(gh api "$api/branches/$NAME" --jq .protected 2>&1); then
+                [[ "$protected" == *"HTTP 404"* ]] || github_said "$protected"
+                echo "$NAME is already gone."
+                exit 0
+              fi
+              [[ "$protected" == false ]] || stop "$NAME is a protected branch, so it is never deleted."
+              out=$(gh api -X DELETE "$api/git/refs/heads/$NAME" 2>&1) || github_said "$out"
+              ;;
+            create-tag)
+              [[ "$NAME" =~ ^(v|[a-z0-9-]+-)[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || stop "$NAME is not a release tag."
+              [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || stop "The commit to tag is missing or not a full commit id."
+              out=$(gh api "$api/git/refs" -f ref="refs/tags/$NAME" -f sha="$SHA" 2>&1) || github_said "$out"
+              ;;
+            create-release)
+              out=$(gh api "$api/git/ref/tags/$NAME" 2>&1) || stop "The tag $NAME doesn't exist, so it can't be released."
+              latest=true; [[ "$PRERELEASE" != true ]] || latest=false
+              out=$(gh api "$api/releases" -f tag_name="$NAME" -f name="${TITLE:-$NAME}" -f body="$NOTES" -F prerelease="$PRERELEASE" -F draft=true 2>&1) || github_said "$out"
+              ;;
+            *) stop "Unknown step." ;;
           esac
-          echo "OKFFS_RESULT done $OP $ARG"
+          echo "Done: $STEP $NAME"
