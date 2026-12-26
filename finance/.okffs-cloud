@@ -1,0 +1,11 @@
+# ══════════════════════ okffs:env:start ══════════════════════
+# Managed by `okffs setup` — regenerated on every run; set these via
+# `okffs setup`, not by hand. Your own variables and comments OUTSIDE this
+# block are left untouched.
+# okffs:configured-version=0.15.0
+
+# 10. Multisite (several apps in one repo)
+# Apps like finance/ and health/ share the tracker, board, branches and token but get independent versions, changelogs, fragments and tags ({app}-X.Y.Z). Each app directory gets its own .env (OKFFS_APP) that inherits this root .env.
+OKFFS_APP=finance
+
+# ═══════════════════════ okffs:env:end ════════════════════════
