@@ -143,6 +143,10 @@ bash("a public repo's token must be locked to the default branch", () => {
 });
 
 bash("a missing or expired token is explained", () => {
-  assert.match(run(set(), { env: { BOARD_TOKEN: "" } }).out, /No board token is saved.*setup-url/);
+  // Optional, so the run stays green: a failed one would email the user for every issue.
+  const noToken = run(set(), { env: { BOARD_TOKEN: "" } });
+  assert.equal(noToken.ok, true);
+  assert.equal(noToken.answer, null);
+  assert.match(noToken.out, /::notice title=okffs::No board token is saved.*setup-url/);
   assert.match(run(set(), { graphqlStatus: 401 }).out, /may have expired/);
 });
