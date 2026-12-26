@@ -18,7 +18,7 @@ import {
 import { config } from "../config.js";
 import { updateProjectDocs } from "../docs.js";
 import { fragmentRootForIssue } from "../multisite.js";
-import { git, currentBranch, pushEmptyInitCommit } from "../git.js";
+import { git, currentBranch, pushEmptyInitCommit, checkoutBranch } from "../git.js";
 import { resolveIssueBranch } from "../issue_branch.js";
 import { renderAutopilotDecisions, AUTOPILOT_DECISIONS_DESCRIPTION } from "../autopilot.js";
 
@@ -200,7 +200,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   // the caller's original branch afterward.
   const previousBranch = currentBranch();
   try {
-    git(["checkout", branchName]);
+    checkoutBranch(branchName);
   } catch (err) {
     console.warn(`[okffs] Failed to checkout branch ${branchName}.`, err instanceof Error ? err.message : err);
     await addIssueComment(

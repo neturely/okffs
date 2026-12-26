@@ -7,7 +7,7 @@ import { bumpVersion } from "../version.js";
 import { readVersionSource, writeVersionBump } from "../version_source.js";
 import { tagName, releaseBranchName } from "../apps.js";
 import { releaseAppForCall } from "../multisite.js";
-import { git, currentBranch } from "../git.js";
+import { git, currentBranch, fetchBranch } from "../git.js";
 import { config } from "../config.js";
 
 export const name = "prepare_release";
@@ -132,6 +132,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   let bumpedFiles: string[] = [];
   try {
     git(["fetch", "origin"]);
+    fetchBranch(baseBranch);
     git(["checkout", "-B", branch, `origin/${baseBranch}`]);
 
     // Re-read on the base branch so edits apply to the correct content.
