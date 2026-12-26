@@ -79,6 +79,10 @@ on:
         description: Mark it as a pre-release (create-release)
         type: boolean
         default: false
+      latest:
+        description: Mark it as the latest release (create-release)
+        type: boolean
+        default: true
       request:
         description: What to do on the board, as JSON (board)
         type: string
@@ -110,6 +114,7 @@ jobs:
           TITLE: \${{ inputs.title }}
           NOTES: \${{ inputs.notes }}
           PRERELEASE: \${{ inputs.prerelease }}
+          LATEST: \${{ inputs.latest }}
         run: |
           stop() { echo "::error title=okffs::$1"; exit 1; }
           github_said() { stop "GitHub answered: $(tr '\\r\\n' '  ' <<< "$1" | sed 's/ *$//' | cut -c1-300)."; }
@@ -137,7 +142,7 @@ jobs:
               ;;
             create-release)
               out=$(gh api "$api/git/ref/tags/$NAME" 2>&1) || stop "The tag $NAME doesn't exist, so it can't be released."
-              latest=true; [[ "$PRERELEASE" != true ]] || latest=false
+              latest=true; [[ "$PRERELEASE" != true && "$LATEST" != false ]] || latest=false
               out=$(gh api "$api/releases" -f tag_name="$NAME" -f name="\${TITLE:-$NAME}" -f body="$NOTES" -F prerelease="$PRERELEASE" -f make_latest="$latest" 2>&1 >/dev/null) || github_said "$out"
               ;;
             *) stop "Unknown step." ;;
@@ -180,7 +185,7 @@ ${BOARD_SCRIPT.split("\n").map((l) => (l ? `          ${l}` : "")).join("\n")}
 export type CloudStep =
   | { step: "delete-branch"; name: string }
   | { step: "create-tag"; name: string; sha: string }
-  | { step: "create-release"; name: string; title: string; notes: string; prerelease: boolean }
+  | { step: "create-release"; name: string; title: string; notes: string; prerelease: boolean; /** Sent only when false: workflow files from before #443 refuse it. */ latest?: false }
   | { step: "board"; name: string; request: BoardRequest; key: string };
 
 /** `why` is a full sentence for the user. */
@@ -198,6 +203,9 @@ export function stepInputs(step: CloudStep): Record<string, string> {
 
 export const CLOUD_WORKFLOW_MISSING =
   `This repo doesn't have okffs's cloud workflow on its default branch yet. To turn it on, run \`npx -y ${packageSpec()} setup --cloud\` and merge the files it writes.`;
+
+export const CLOUD_WORKFLOW_OLD =
+  `This repo's okffs cloud workflow is from an older version that can't do this step. Run \`npx -y ${packageSpec()} setup --cloud\` again and merge the files it writes.`;
 
 export interface CloudRun {
   id: number;
@@ -229,6 +237,7 @@ export async function runStep(step: CloudStep, deps: CloudStepDeps): Promise<Clo
     run = await deps.start(stepInputs(step));
   } catch (err) {
     if (/^GitHub API error 404/.test(text(err))) return { ok: false, why: CLOUD_WORKFLOW_MISSING };
+    if (/^GitHub API error 422.*unexpected inputs/is.test(text(err))) return { ok: false, why: CLOUD_WORKFLOW_OLD };
     return { ok: false, why: `okffs's cloud workflow could not be started (${text(err)}).` };
   }
   if (!run) return { ok: false, why: "okffs's cloud workflow was started, but its result couldn't be followed. Check the repo's Actions tab." };

@@ -19,9 +19,10 @@ import * as updateProjectStatus from "./tools/update_project_status.js";
 import * as setIssueFields from "./tools/set_issue_fields.js";
 import * as updateIssue from "./tools/update_issue.js";
 import * as promoteBranch from "./tools/promote_branch.js";
+import * as tagRelease from "./tools/tag_release.js";
 import * as mergePullRequest from "./tools/merge_pull_request.js";
 import * as getPrChecks from "./tools/get_pr_checks.js";
 import * as fixIntoBase from "./tools/fix_into_base.js";
 import * as configure from "./tools/configure.js";
 
-export const tools = [createIssue, listIssues, closeIssue, deleteIssue, deleteBranch, getIssue, commentIssue, createIssuesFromList, plan, linkIssues, createPullRequest, commitAndUpdate, listPrReviewComments, replyToReviewComment, resolveReviewThread, prepareRelease, updateProjectStatus, setIssueFields, updateIssue, promoteBranch, mergePullRequest, fixIntoBase, getPrChecks, configure];
+export const tools = [createIssue, listIssues, closeIssue, deleteIssue, deleteBranch, getIssue, commentIssue, createIssuesFromList, plan, linkIssues, createPullRequest, commitAndUpdate, listPrReviewComments, replyToReviewComment, resolveReviewThread, prepareRelease, updateProjectStatus, setIssueFields, updateIssue, promoteBranch, tagRelease, mergePullRequest, fixIntoBase, getPrChecks, configure];

@@ -25,6 +25,8 @@ export interface TagContext {
   protectedTipSha: string;
   /** Existing tags (name → sha) for the candidate tag names. */
   existingTags: Map<string, string>;
+  /** tag_release only (#443): the user confirms the exact commit, so a moved tip doesn't stop it. */
+  allowMovedTip?: boolean;
 }
 
 export type TagDecision =
@@ -69,8 +71,8 @@ export function decideTags(probes: AppVersionProbe[], ctx: TagContext): TagDecis
     if (existing) {
       return { action: "skip", tag, app: p.name, reason: `${tag} already exists on ${existing.slice(0, 7)}, not on the merge commit ${ctx.mergeCommitSha.slice(0, 7)} — leaving it alone; move it by hand if that is intended.`, silent: false };
     }
-    if (ctx.protectedTipSha !== ctx.mergeCommitSha) {
-      return { action: "skip", tag, app: p.name, reason: `${tag} not created — the target branch tip (${ctx.protectedTipSha.slice(0, 7)}) has moved past the promotion's merge commit (${ctx.mergeCommitSha.slice(0, 7)}). Tag ${ctx.mergeCommitSha.slice(0, 7)} by hand if that is what you want.`, silent: false };
+    if (!ctx.allowMovedTip && ctx.protectedTipSha !== ctx.mergeCommitSha) {
+      return { action: "skip", tag, app: p.name, reason: `${tag} not created — the target branch tip (${ctx.protectedTipSha.slice(0, 7)}) has moved past the promotion's merge commit (${ctx.mergeCommitSha.slice(0, 7)}). Use tag_release if you still want that commit tagged.`, silent: false };
     }
     return { action: "tag", tag, sha: ctx.mergeCommitSha, app: p.name };
   });
@@ -90,4 +92,48 @@ export function renderTagReport(prNumber: number, decisions: TagDecision[], fail
     }
   }
   return lines.length > 0 ? lines.join("\n") : null;
+}
+
+/** tag_release's preview, or why there is nothing to do (#443). `missingReleases`: existing tags without a GitHub Release. */
+export function renderTagPreview(input: {
+  prNumber: number;
+  prUrl: string;
+  target: string;
+  mergeCommitSha: string;
+  protectedTipSha: string;
+  decisions: TagDecision[];
+  missingReleases: string[];
+  cloud: boolean;
+}): { actionable: boolean; text: string } {
+  const { prNumber, decisions, missingReleases } = input;
+  const sha = input.mergeCommitSha.slice(0, 7);
+  const todo: string[] = [];
+  const rest: string[] = [];
+  for (const d of decisions) {
+    if (d.action === "tag") todo.push(`- Create tag \`${d.tag}\` on ${sha}, and its GitHub Release if there is none`);
+    else if (d.action === "skip") rest.push(`- ${d.reason}`);
+    else if (missingReleases.includes(d.tag)) todo.push(`- Create the missing GitHub Release for \`${d.tag}\` (the tag is already on ${sha})`);
+    else rest.push(`- \`${d.tag}\` is already tagged on ${sha} and has a GitHub Release.`);
+  }
+  const from = `PR #${prNumber}, merged into \`${input.target}\` as ${sha}: ${input.prUrl}`;
+  if (todo.length === 0) {
+    return {
+      actionable: false,
+      text: `Nothing to tag for ${from}\n${rest.join("\n")}\n\nIf another pull request carried the release, pass its number as pr_number.`,
+    };
+  }
+  const lines = [`Release tagging preview for ${from}`, ...todo, ...rest];
+  if (input.protectedTipSha !== input.mergeCommitSha) {
+    lines.push("", `ℹ️ \`${input.target}\` has moved on to ${input.protectedTipSha.slice(0, 7)} since. The tag still goes on ${sha}, the commit this pull request produced.`);
+  }
+  if (decisions.some((d) => d.action === "tag")) {
+    lines.push(
+      "",
+      input.cloud
+        ? "⚠️ GitHub doesn't start other workflows for a tag made from a cloud session. If this repo publishes when a tag is pushed, start that workflow by hand afterwards."
+        : "⚠️ If this repo publishes when a tag is pushed, creating the tag starts that, and it usually can't be undone."
+    );
+  }
+  lines.push("", `Nothing has been created yet. Once the user agrees, re-call tag_release with pr_number: ${prNumber} and confirmed: true.`);
+  return { actionable: true, text: lines.join("\n") };
 }

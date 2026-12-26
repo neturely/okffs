@@ -1,5 +1,7 @@
-// GitHub Release entries for tags okffs creates (#337). Pure — no imports —
-// so the notes extraction and naming are unit-testable.
+// GitHub Release entries for tags okffs creates (#337). Pure, so the notes
+// extraction and naming are unit-testable.
+
+import { isNewer } from "./version.js";
 
 /**
  * The body of the `## [version]` section of a Keep-a-Changelog file: from its
@@ -33,6 +35,11 @@ export function releaseTitle(app: string | null, version: string, tag: string): 
  */
 export function isPrereleaseVersion(version: string): boolean {
   return version.split("+")[0].includes("-");
+}
+
+/** Whether a release may be marked the repo's latest: not a prerelease, and not older than what the target branch is at now (#443). */
+export function isLatestRelease(version: string, versionAtTip: string | null): boolean {
+  return !isPrereleaseVersion(version) && !(versionAtTip && isNewer(versionAtTip, version));
 }
 
 /** Notes body, with a fallback when the changelog has no section for the version. */

@@ -70,6 +70,7 @@ Claude infers labels (`bug`, `enhancement`, …) from the title and description 
 | `get_pr_checks` | Read-only: lists a PR's statuses and check runs with their states, plus the last ~50 log lines of each failed GitHub Actions job (needs Actions: read). Pass `ref` (a tag, branch or sha) to watch the deploy run a push or tag triggered, `wait_for_checks` to wait (bounded) for it, and `log_match` (a regex, e.g. `\[health\] applied`) to confirm a line appeared in the run's log. |
 | `fix_into_base` | Opens (and, under the same `OKFFS_AUTO_MERGE_BASE` gates, merges) an **issue-less** fix PR into the base branch — for small cleanups such as review-comment fixes. Never targets `OKFFS_PROTECTED_BRANCH`. |
 | `promote_branch` | Opens the issue-less **promotion PR** (e.g. `develop → main`), boards it, optionally requests reviewers, and lists the **releases it carries** per app. A re-run reports unresolved review threads and — when you opt in — **merges** the gate PR (`OKFFS_AUTO_MERGE_PROTECTED`) and **tags** the merged release(s) (`OKFFS_TAG_RELEASE`). See [Releases and the promotion gate](#releases-and-the-promotion-gate). |
+| `tag_release` | Tags a release that is **already merged** into the protected branch and creates its GitHub Release — and nothing else: no new pull request, merge or review, even when `develop` has newer work. Takes the latest promotion, or an older one by `pr_number`. Previews first, needs `confirmed: true`. |
 | `list_pr_review_comments` | Fetches a PR's inline review threads and summaries. |
 | `reply_to_review_comment` | Replies to an inline review thread by id. |
 | `resolve_review_thread` | Resolves a review thread — only when `OKFFS_RESOLVE_THREADS=true`. |
@@ -103,10 +104,12 @@ It removes confirmation friction; it does **not** grant new powers. The hard sto
 |------|------------------|--------|
 | Review feedback | Re-run `promote_branch` to see unresolved threads; fix via `/okffs:address_pr_review` + `fix_into_base`. | — |
 | Merge the gate PR | You merge it on GitHub. | `OKFFS_AUTO_MERGE_PROTECTED=true` — a re-run merges once every gate passes (checks green, review landed, threads resolved). |
-| Tag the release | You push the tag (`v0.13.0`, or `finance-1.3.0` per app). | `OKFFS_TAG_RELEASE=true` — the re-run after the merge tags the release(s) on the merge commit. |
+| Tag the release | Ask Claude to tag it: `tag_release` shows the tag and commit, and creates them once you agree (`v0.13.0`, or `finance-1.3.0` per app). | `OKFFS_TAG_RELEASE=true` — the re-run after the merge tags the release(s) on the merge commit. |
 | Sync back | You merge `main → develop` with a merge commit. | `OKFFS_SYNC_BACK=true` — the same run opens and merges the `main → develop` PR as a merge commit (never squash) and checks it has 2 parents. |
 
 With both flags on, the loop is: `promote_branch` → review lands → address it → re-run `promote_branch` merges **and** tags. okffs still refuses, and tells you why, when a check fails, a requested review is pending, a thread is open, or the target branch moved past the merge commit. A tag usually triggers your CI publish, which cannot be undone — turn these on deliberately.
+
+To tag an older release after `main` has moved on, give `tag_release` the number of the pull request that carried it. The tag goes on that pull request's merge commit, and the release isn't marked as the latest one when `main` already has a newer version. In a Claude cloud session that last part needs the current `okffs-cloud.yml`: if yours is from okffs 0.16.0 or earlier, run the [setup command](#claude-cloud-sessions-beta) again.
 
 ## Keeping CLAUDE.md in sync
 
