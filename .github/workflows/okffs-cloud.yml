@@ -102,7 +102,7 @@ jobs:
     if: inputs.step == 'board'
     # The token is saved in this environment, which only the default branch may use.
     environment:
-      name: okffs-board
+      name: okffs-cloud
       deployment: false
     permissions:
       actions: read
@@ -114,7 +114,7 @@ jobs:
       - name: Update or read the board
         shell: bash
         env:
-          BOARD_TOKEN: ${{ secrets.OKFFS_BOARD_TOKEN }}
+          BOARD_TOKEN: ${{ secrets.OKFFS_CLOUD_TOKEN }}
           READ_TOKEN: ${{ github.token }}
           PRIVATE: ${{ github.event.repository.private }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
@@ -143,15 +143,15 @@ jobs:
           // In a public repo the token must be locked to the default branch, or any pushed workflow could read it.
           const checkLock = async () => {
             if (env.PRIVATE === "true") return;
-            const environment = await rest("/environments/okffs-board");
+            const environment = await rest("/environments/okffs-cloud");
             const policy = environment.json.deployment_branch_policy;
             let locked = false;
             if (policy && policy.custom_branch_policies) {
-              const list = await rest("/environments/okffs-board/deployment-branch-policies?per_page=100");
+              const list = await rest("/environments/okffs-cloud/deployment-branch-policies?per_page=100");
               const names = (list.json.branch_policies || []).map((p) => p.name);
               locked = names.length > 0 && names.every((n) => n === env.DEFAULT_BRANCH);
             }
-            if (!locked) stop("The okffs-board environment must allow the " + env.DEFAULT_BRANCH + " branch only, so that no other branch can read the board token. Set it up: " + env.SETUP_URL);
+            if (!locked) stop("The okffs-cloud environment must allow the " + env.DEFAULT_BRANCH + " branch only, so that no other branch can read the board token. Set it up: " + env.SETUP_URL);
           };
 
           const list = async (request) => {
