@@ -1,232 +1,32 @@
-name: Publish to npm and MCP Registry
-
-# Two ways to release, same job (#378):
-# - Merge a new version to main: it is published, then tagged here. Tagging and
-#   publishing share one workflow because a tag created with GITHUB_TOKEN does
-#   not start other workflows, and npm Trusted Publishing only trusts this file.
-# - Push a `v*` tag by hand.
-# Every publishing step skips what is already done, so a failed run can be
-# re-run, and a main push plus a tag push for one commit release only once.
+# THROWAWAY PROTOTYPE, only on a test branch, approved by the repo owner on
+# 2026-12-26. Contains no publish step. Tests which steps a workflow can do when
+# a Claude cloud session asks for them. Refuses any name not starting okffs-bridge-.
+name: okffs bridge prototype
+run-name: okffs-bridge ${{ inputs.request_id }}
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
-  workflow_dispatch: {}   # manual: runs the verify-only job (publishes nothing)
-
-# Runs for the same commit wait for each other instead of racing.
-concurrency:
-  group: publish-${{ github.sha }}
-  cancel-in-progress: false
-
+  workflow_dispatch:
+    inputs:
+      request_id: { required: true, type: string }
+      op: { required: true, type: string }
+      arg: { required: true, type: string }
+permissions:
+  contents: write
 jobs:
-  # Manual pre-flight — checks the package is reachable on npm and MCP Registry
-  # OIDC trust WITHOUT publishing anything. npm publishing uses Trusted
-  # Publishing (OIDC, #329): there is no stored token to check, so npm auth is
-  # only proven by a real publish — make sure the Trusted Publisher is
-  # configured on npmjs.com (@neturely/okffs → Settings → Trusted Publisher →
-  # GitHub Actions: neturely / okffs / publish.yml) before releasing.
-  verify:
-    if: github.event_name == 'workflow_dispatch'
+  bridge:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write   # required for mcp-publisher's github-oidc auth
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 'lts/*'
-          registry-url: 'https://registry.npmjs.org'
-
-      - name: Check the package is reachable on npm (no publish, no token)
-        run: |
-          echo "Published @neturely/okffs: $(npm view @neturely/okffs version)"
-          echo "note: npm auth is OIDC Trusted Publishing — only a real publish proves it."
-
-      - name: Install mcp-publisher
-        run: curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
-
-      - name: Verify MCP Registry OIDC login (no publish)
-        run: ./mcp-publisher login github-oidc
-
-  publish:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write   # write: create the tag (#378) and the GitHub Release (#156)
-      id-token: write   # OIDC: npm Trusted Publishing (#329) and mcp-publisher's github-oidc auth — no stored tokens
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 'lts/*'
-          registry-url: 'https://registry.npmjs.org'
-
-      - name: Resolve version, dist-tag, prerelease flag
-        id: pkg
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # A prerelease version contains a hyphen (e.g. 0.3.0-rc.0). Prereleases
-          # publish to the `next` dist-tag so they NEVER move @latest, and skip
-          # the MCP Registry (which should track stable releases only).
-          if [[ "$version" == *-* ]]; then
-            echo "prerelease=true"  >> "$GITHUB_OUTPUT"
-            echo "dist_tag=next"    >> "$GITHUB_OUTPUT"
-          else
-            echo "prerelease=false" >> "$GITHUB_OUTPUT"
-            echo "dist_tag=latest"  >> "$GITHUB_OUTPUT"
-          fi
-
-      # main without a new version (its tag is on an earlier commit) is a normal
-      # push, not a release: everything below is skipped.
-      - name: Decide whether this push is a release
-        id: plan
-        run: |
-          version="${{ steps.pkg.outputs.version }}"
-          tag="v$version"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
-              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version — refusing to publish."
-              exit 1
-            fi
-          else
-            # An annotated tag also lists the commit it points at, as `^{}`, last.
-            refs="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
-            tagged="$(printf '%s\n' "$refs" | tail -n 1 | cut -f 1)"
-            if [ -n "$tagged" ] && [ "$tagged" != "$(git rev-parse HEAD)" ]; then
-              echo "release=false" >> "$GITHUB_OUTPUT"
-              echo "::notice::$tag was already released from $tagged — nothing to publish."
-              exit 0
-            fi
-          fi
-          echo "release=true" >> "$GITHUB_OUTPUT"
-          echo "Releasing $tag to dist-tag '${{ steps.pkg.outputs.dist_tag }}'."
-
-      - name: Install dependencies
-        if: steps.plan.outputs.release == 'true'
-        run: npm ci
-
-      - name: Build
-        if: steps.plan.outputs.release == 'true'
-        run: npm run build
-
-      # npm Trusted Publishing (OIDC, #329): no stored NPM_TOKEN — npm exchanges
-      # the job's id-token (permissions: id-token: write, above) for a
-      # short-lived publish credential. Needs npm >= 11.5.1, newer than the npm
-      # bundled with the LTS Node, hence the upgrade. OIDC publishes carry
-      # provenance automatically.
-      - name: Upgrade npm for Trusted Publishing
-        if: steps.plan.outputs.release == 'true'
-        run: npm install -g npm@latest
-
-      - name: Publish to npm
-        if: steps.plan.outputs.release == 'true'
-        run: |
-          version="${{ steps.pkg.outputs.version }}"
-          if [ -n "$(npm view "@neturely/okffs@$version" version 2>/dev/null || true)" ]; then
-            echo "::notice::$version is already on npm — skipping."
-            exit 0
-          fi
-          npm publish --tag "${{ steps.pkg.outputs.dist_tag }}"
-
-      # After npm, so a tag always points at a version that was really published.
-      - name: Create the tag when it does not exist yet
-        if: steps.plan.outputs.release == 'true' && github.ref_type != 'tag'
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
+          OP: ${{ inputs.op }}
+          ARG: ${{ inputs.arg }}
         run: |
-          tag="${{ steps.plan.outputs.tag }}"
-          if [ -n "$(git ls-remote origin "refs/tags/$tag")" ]; then
-            echo "::notice::$tag already exists — skipping."
-            exit 0
-          fi
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$(git rev-parse HEAD)" >/dev/null
-          echo "::notice::Tagged $tag."
-
-      # ---- MCP Registry (io.github.neturely/okffs) — stable releases only ----
-      - name: Sync server.json version to package.json
-        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
-        run: |
-          node -e "const fs=require('fs');const v=require('./package.json').version;const s=require('./server.json');s.version=v;s.packages.forEach(p=>p.version=v);fs.writeFileSync('server.json',JSON.stringify(s,null,2)+'\n')"
-
-      - name: Wait for npm to expose mcpName (registry verification reads it)
-        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
-        run: |
-          for i in $(seq 1 30); do
-            got="$(npm view "@neturely/okffs@${{ steps.pkg.outputs.version }}" mcpName 2>/dev/null || true)"
-            if [ "$got" = "io.github.neturely/okffs" ]; then echo "mcpName visible ✓"; exit 0; fi
-            echo "waiting for npm propagation ($i/30)..."; sleep 10
-          done
-          echo "::error::mcpName not visible on npm after timeout; registry publish would fail"; exit 1
-
-      - name: Install mcp-publisher
-        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
-        run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
-
-      - name: Authenticate to MCP Registry via GitHub OIDC
-        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
-        run: ./mcp-publisher login github-oidc
-
-      - name: Publish to MCP Registry
-        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
-        run: |
-          version="${{ steps.pkg.outputs.version }}"
-          if curl -fsS -o /dev/null "https://registry.modelcontextprotocol.io/v0/servers/io.github.neturely%2Fokffs/versions/$version" 2>/dev/null; then
-            echo "::notice::$version is already in the MCP Registry — skipping."
-            exit 0
-          fi
-          ./mcp-publisher publish
-
-      - name: Prerelease summary
-        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'true'
-        run: echo "::notice::Prerelease ${{ steps.pkg.outputs.version }} published to npm dist-tag 'next'. MCP Registry publish skipped (stable-only)."
-
-      # ---- GitHub Release (every release; prereleases flagged) — #156 ----
-      # Runs LAST — after npm AND the MCP Registry publish — so a Release is only
-      # created once the whole publish pipeline has succeeded; a failed registry
-      # publish shouldn't leave a Release that looks "done". Notes come from the
-      # matching CHANGELOG.md section; idempotent (skips if the release exists).
-      # Stable → --latest; prerelease → --prerelease.
-      - name: Create GitHub Release
-        if: steps.plan.outputs.release == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version="${{ steps.pkg.outputs.version }}"
-          tag="${{ steps.plan.outputs.tag }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "::notice::Release $tag already exists — skipping creation."
-            exit 0
-          fi
-          # Extract the "## [version]" section: from its heading to the next
-          # "## [" version heading OR the Keep-a-Changelog link-reference block
-          # (lines like "[1.2.3]: https://..."), so a section that is last in the
-          # file doesn't slurp the footer link definitions into the notes.
-          notes="$(awk -v v="$version" '
-            index($0, "## [" v "]") == 1 { f=1; next }
-            f && index($0, "## [") == 1 { exit }
-            f && /^\[[^]]+\]: / { exit }
-            f { print }
-          ' CHANGELOG.md)"
-          args=(--title "$tag")
-          if [ -n "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
-            printf '%s\n' "$notes" > "$RUNNER_TEMP/relnotes.md"
-            args+=(--notes-file "$RUNNER_TEMP/relnotes.md")
-          else
-            echo "::warning::No CHANGELOG section found for $version — using auto-generated notes."
-            args+=(--generate-notes)
-          fi
-          if [ "${{ steps.pkg.outputs.prerelease }}" = "true" ]; then
-            args+=(--prerelease)
-          else
-            args+=(--latest)
-          fi
-          gh release create "$tag" "${args[@]}"
-          echo "::notice::Created GitHub Release $tag."
+          case "$ARG" in okffs-bridge-*) ;; *) echo "refused: $ARG"; exit 1;; esac
+          case "$OP" in
+            delete_branch) gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$ARG" ;;
+            create_tag) gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$ARG" -f sha="$GITHUB_SHA" -q .ref ;;
+            delete_tag) gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$ARG" ;;
+            board) gh api graphql -f query='query($o:String!){organization(login:$o){projectsV2(first:5){totalCount}}}' -f o="$GITHUB_REPOSITORY_OWNER" ;;
+            *) exit 1 ;;
+          esac
+          echo "OKFFS_RESULT done $OP $ARG"
