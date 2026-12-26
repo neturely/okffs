@@ -9,6 +9,7 @@
 // mistakes; they are not a security boundary, because anyone who can push a
 // branch can already add a workflow.
 
+import { packageSpec } from "./package_spec.js";
 import { CLOUD_ENVIRONMENT, BOARD_SCRIPT, CLOUD_SECRET, BOARD_SETUP_URL, type BoardRequest } from "./cloud_board.js";
 
 export const CLOUD_WORKFLOW_FILE = "okffs-cloud.yml";
@@ -175,7 +176,7 @@ export function stepInputs(step: CloudStep): Record<string, string> {
 }
 
 export const CLOUD_WORKFLOW_MISSING =
-  "This repo doesn't have okffs's cloud workflow on its default branch yet. To turn it on, run `npx -y @neturely/okffs@latest setup --cloud` and merge the files it writes.";
+  `This repo doesn't have okffs's cloud workflow on its default branch yet. To turn it on, run \`npx -y ${packageSpec()} setup --cloud\` and merge the files it writes.`;
 
 export interface CloudRun {
   id: number;

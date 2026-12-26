@@ -1,2 +1,2 @@
 <!-- okffs:type=Added -->
-- A preview version of okffs writes `@neturely/okffs@next` in the files from `okffs setup --cloud`, and a stable version moves them back to `@latest`
+- In the commands and files it gives you for the cloud, a preview version of okffs points at `@neturely/okffs@next`. Running `okffs setup --cloud` with a stable version moves the files back to `@latest`

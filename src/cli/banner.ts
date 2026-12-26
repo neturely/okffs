@@ -2,17 +2,7 @@
 // and which optional features are active. Factored out (plain string, no prompt
 // library) so a future `okffs status` command can reuse it standalone.
 
-import { readFileSync } from "node:fs";
-
-export function packageVersion(): string {
-  try {
-    // dist/cli/banner.js → ../../package.json is the package root in both the
-    // published layout and local dist build.
-    return JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version;
-  } catch {
-    return "unknown";
-  }
-}
+import { packageVersion } from "../package_spec.js";
 
 function isTrue(v: string | undefined): boolean {
   return v === "true";

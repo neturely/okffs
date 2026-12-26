@@ -17,7 +17,8 @@ import { gitignoreCoversEnv, gitignoreAnchoredEnvOnly, appendEnvIgnore } from ".
 import { SECTIONS, QUICK_KEYS, findVar, type Section, type VarSpec } from "./manifest.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected, type Entry } from "./env.js";
 import { runSanity, type CheckStatus } from "./sanity.js";
-import { buildBannerInfo, renderBanner, packageVersion } from "./banner.js";
+import { buildBannerInfo, renderBanner } from "./banner.js";
+import { packageVersion } from "../package_spec.js";
 
 type Mode = "quick" | "full" | "sync";
 

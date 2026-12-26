@@ -10,7 +10,7 @@ import { allKeys } from "../cli/manifest.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "../cli/env.js";
 import { isCloudSession } from "../cloud.js";
 import { CLOUD_SETTINGS_FILE, NEVER_COMMIT } from "../cli/cloud_files.js";
-import { packageVersion } from "../cli/banner.js";
+import { packageVersion } from "../package_spec.js";
 
 export const name = "configure";
 

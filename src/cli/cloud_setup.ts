@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { findGitRoot } from "../env_load.js";
 import { parseCommaList } from "../config.js";
 import { isValidAppName } from "../apps.js";
-import { packageVersion } from "./banner.js";
+import { packageVersion } from "../package_spec.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "./env.js";
 import { CLOUD_SETTINGS_FILE, addToMcpJson, committable, defaultBranchSettings, withCloudGuidance } from "./cloud_files.js";
 import { BOARD_SETUP_URL } from "../cloud_board.js";
