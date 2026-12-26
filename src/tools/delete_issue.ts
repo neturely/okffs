@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { getIssue, addIssueComment, closeIssue, deleteBranch, closeOpenPullRequestsForBranch, extractBranchFromBody, owner, repo } from "../github.js";
-import { branchNotDeletedNote, isCloudSession } from "../cloud.js";
+import { getIssue, addIssueComment, closeIssue, deleteBranch, deleteBranchInCloud, extractBranchFromBody } from "../github.js";
+import { isCloudSession, localFallback } from "../cloud.js";
 
 export const name = "delete_issue";
 
@@ -28,11 +28,12 @@ export async function handler(input: z.infer<typeof inputSchema>) {
 
   // A cloud session may refuse the deletion (#373), so there try it before
   // writing it down. Elsewhere the comment still goes first.
-  if (branchName && isCloudSession() && !(await deleteBranch(branchName))) {
-    const note = branchNotDeletedNote(owner!, repo!, branchName, await closeOpenPullRequestsForBranch(branchName));
+  const note = branchName && isCloudSession() ? await deleteBranchInCloud(branchName) : null;
+  if (note) {
     await addIssueComment(input.issue_number, `Issue closed via okffs. ${note}`);
     await closeIssue(input.issue_number);
-    return { content: [{ type: "text" as const, text: `Issue #${input.issue_number} closed.\n⚠️ ${note}` }] };
+    const fallback = localFallback("delete_issue", { issue_number: input.issue_number, confirmed: true });
+    return { content: [{ type: "text" as const, text: `Issue #${input.issue_number} closed.\n⚠️ ${note}\n${fallback}` }] };
   }
 
   if (branchName) {

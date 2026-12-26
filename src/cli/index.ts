@@ -45,7 +45,7 @@ export async function runCli(args: string[]): Promise<number> {
 
   switch (sub) {
     case "setup":
-      return rest.includes("--cloud") ? runCloudSetup() : runSetup(rest);
+      return rest.includes("--cloud") ? runCloudSetup(rest) : runSetup(rest);
     case "tools":
       return runTools(rest);
     case "call":
@@ -73,7 +73,8 @@ function printHelp(): void {
       "",
       "Commands:",
       "  setup            Interactive wizard to create/update .env (run in a repo)",
-      "  setup --cloud    Prepare this repo for Claude cloud sessions (beta)",
+      "  setup --cloud    Prepare this repo for Claude cloud sessions (beta);",
+      "                   --no-workflow leaves out tags, releases and branch deletion",
       "  tools [name]     List okffs's tools, or show one tool's arguments",
       "  call <tool> ...  Run one tool with JSON arguments",
       "  login            (coming soon) OAuth Device Flow sign-in",
