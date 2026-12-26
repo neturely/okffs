@@ -71,10 +71,8 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
     files.push(`${app}/${CLOUD_SETTINGS_FILE}`);
   }
 
-  if (mcp) {
-    writeFileSync(mcpPath, mcp, "utf8");
-    files.push(".mcp.json");
-  }
+  if (mcp) writeFileSync(mcpPath, mcp, "utf8");
+  files.push(".mcp.json"); // also when unchanged: an earlier run may have written it without it being merged
 
   const guide = !existsSync(join(root, "CLAUDE.md")) && existsSync(join(root, ".claude/CLAUDE.md")) ? ".claude/CLAUDE.md" : "CLAUDE.md";
   writeFileSync(join(root, guide), withCloudGuidance(read(join(root, guide)), packageVersion()), "utf8");
@@ -89,7 +87,7 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
     files.push(CLOUD_WORKFLOW_PATH);
   }
 
-  const ignored = [...files, ".mcp.json"].filter((f, i, all) => all.indexOf(f) === i && existsSync(join(root, f)) && isGitIgnored(root, f));
+  const ignored = files.filter((f) => isGitIgnored(root, f));
   const unattended = ["OKFFS_AUTO_MERGE_BASE", "OKFFS_AUTO_MERGE_PROTECTED", "OKFFS_TAG_RELEASE"].filter((k) => values[k] === "true");
   console.log(
     [
