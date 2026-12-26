@@ -195,7 +195,7 @@ Skip this if you don't use a GitHub Projects board. Priority, Effort and Issue T
 
 Claude's cloud can't reach the board, and GitHub's built-in workflow token has no access to Projects. So the same `okffs-cloud.yml` workflow needs a token of yours, saved once on GitHub. **Never paste this token into Claude.**
 
-1. [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new?name=okffs+board&description=Lets+okffs+move+cards+from+Claude+cloud+sessions&expires_in=90&organization_projects=write). Choose the organization that owns the board as the resource owner, and check that **Organization permissions → Projects** is set to **Read and write**. For a private repo, also select that repo and add **Repository permissions → Issues: Read-only**. Copy the token.
+1. [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new?name=okffs-cloud&description=Use+okffs+within+your+Claude+cloud+projects&expires_in=90&organization_projects=write&issues=read). Choose the organization that owns the board as the resource owner. Under **Repository access**, choose the repos you use okffs in. Under **Permissions**, check that Repositories has **Issues: Read-only** and Organizations has **Projects: Read and write**, and add nothing else. Copy the token.
 2. In your repo, open **Settings → Environments → New environment** and name it `okffs-board`.
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add your default branch only. This keeps a workflow on any other branch from reading the token.
 4. Under **Environment secrets**, add a secret named `OKFFS_BOARD_TOKEN` and paste the token there.
@@ -206,7 +206,7 @@ Things to know:
 - The token can change every Projects board you can edit in that organization, not only this one. GitHub can't limit it to one board.
 - In a public repo, okffs refuses to use the token until step 3 is done. The run's log shows the issue number and the column or priority you asked for, but what okffs reads from the board is encrypted.
 - Private repos on GitHub's Free plan can't have environment secrets. There you can save `OKFFS_BOARD_TOKEN` as a normal repository secret, but any workflow in the repo can then read it.
-- A board owned by a personal account needs a [classic token](https://github.com/settings/tokens/new?scopes=project&description=okffs+board) with the `project` scope, because fine-grained tokens can't reach those boards.
+- A board owned by a personal account needs a [classic token](https://github.com/settings/tokens/new?scopes=project&description=okffs-cloud) with the `project` scope, because fine-grained tokens can't reach those boards.
 - When the token expires, okffs says so. Make a new one and replace the secret.
 - `list_issues` also takes 15 to 40 seconds longer from the cloud, because the columns come through the workflow.
 
