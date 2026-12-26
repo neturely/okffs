@@ -69,3 +69,20 @@ test("a site without its own .env simply inherits the root", () => {
   assert.deepEqual(res.loaded, [path.join(root, ".env")]);
   assert.equal(target.OKFFS_BASE_BRANCH, "develop");
 });
+
+test("the committed cloud settings file is read only in a cloud session, below .env and never for the token", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "okffs-cloud-"));
+  fs.mkdirSync(path.join(dir, ".git"));
+  fs.writeFileSync(path.join(dir, ".okffs-cloud"), "OKFFS_BASE_BRANCH=cloud\nOKFFS_AUTO_PR=true\nGITHUB_TOKEN=leaked\n");
+  fs.writeFileSync(path.join(dir, ".env"), "OKFFS_BASE_BRANCH=local\n");
+
+  const local: NodeJS.ProcessEnv = {};
+  loadEnv(dir, local);
+  assert.deepEqual(local, { OKFFS_BASE_BRANCH: "local" });
+
+  const cloud: NodeJS.ProcessEnv = { CLAUDE_CODE_REMOTE: "true" };
+  loadEnv(dir, cloud);
+  assert.equal(cloud.OKFFS_BASE_BRANCH, "local");
+  assert.equal(cloud.OKFFS_AUTO_PR, "true");
+  assert.equal(cloud.GITHUB_TOKEN, undefined);
+});

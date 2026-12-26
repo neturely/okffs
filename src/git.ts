@@ -52,3 +52,24 @@ export function pushEmptyInitCommit(branchName: string, issueNumber: number): vo
     }
   }
 }
+
+/**
+ * Create `branchName` on origin at `sha` with a git push — the route Claude
+ * cloud sessions allow when they refuse the git-refs API (#373). The empty
+ * lease makes the push fail if the branch already exists, as the API would.
+ */
+export function pushNewBranch(branchName: string, sha: string): void {
+  const run = (args: string[]) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  try {
+    try {
+      run(["cat-file", "-e", `${sha}^{commit}`]);
+    } catch {
+      run(["fetch", "origin", sha]); // the base tip isn't in this clone yet
+    }
+    const ref = `refs/heads/${branchName}`;
+    run(["push", `--force-with-lease=${ref}:`, "origin", `${sha}:${ref}`]);
+  } catch (err) {
+    const stderr = (err as { stderr?: string }).stderr?.trim();
+    throw new Error(`git push of new branch ${branchName} failed: ${stderr || (err instanceof Error ? err.message : String(err))}`);
+  }
+}

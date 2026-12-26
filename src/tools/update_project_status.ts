@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { config } from "../config.js";
+import { CloudUnavailableError } from "../cloud.js";
 import { getProjectItemForIssue, getProjectMetadata, setProjectFieldValue } from "../projects.js";
 
 export const name = "update_project_status";
@@ -27,6 +28,16 @@ export const inputSchema = z.object({
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 
 export async function handler(input: z.infer<typeof inputSchema>) {
+  try {
+    return await moveCard(input);
+  } catch (err) {
+    // Expected in a Claude cloud session (#373); every other failure still throws.
+    if (err instanceof CloudUnavailableError) return text(`Issue #${input.issue_number} not moved. ${err.message}`);
+    throw err;
+  }
+}
+
+async function moveCard(input: z.infer<typeof inputSchema>) {
   const issueNumber = input.issue_number;
 
   if (!config.projectEnabled) {

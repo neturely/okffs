@@ -4,7 +4,6 @@ import {
   updateIssueBody,
   getDefaultBranch,
   getRef,
-  createBranch,
   buildBranchName,
   createDraftPullRequest,
   summarizeGitHubError,
@@ -22,6 +21,7 @@ import {
   type InitialStatusResult,
   type BoardFieldOutcome,
 } from "../board.js";
+import { createIssueBranch, branchFailedNote } from "../issue_branch_create.js";
 import { applyIssueType } from "../issue_types.js";
 import { resolveIssueBody } from "../issue_body.js";
 
@@ -142,6 +142,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     number: number;
     html_url: string;
     branchName: string | null;
+    branchNote: string;
     body: string;
     relationships: z.infer<typeof relationshipSchema>[];
     resolvedPriority?: string | null;
@@ -176,12 +177,16 @@ export async function handler(input: z.infer<typeof inputSchema>) {
       task.milestone
     );
     // Epics get no branch / **Branch:** line / draft PR (#323).
-    const branchName: string | null = isEpicType(resolvedType) ? null : buildBranchName(issue.number, task.title, taskApp.identifier);
+    let branchName: string | null = isEpicType(resolvedType) ? null : buildBranchName(issue.number, task.title, taskApp.identifier);
+    let branchNote = branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`;
     let body = taskBody;
     if (branchName) {
-      await createBranch(branchName, ref.object.sha);
-      body = `${taskBody}\n\n**Branch:** \`${branchName}\``;
-      await updateIssueBody(issue.number, body);
+      const outcome = await createIssueBranch(issue.number, branchName, ref.object.sha, taskBody);
+      body = outcome.body;
+      if (outcome.error) {
+        branchNote = branchFailedNote(issue.number, branchName, defaultBranch, outcome.error);
+        branchName = null; // nothing to push to or open a draft PR from
+      }
     }
 
     // Native Issue Type — non-fatal per task, surfaced in the result below.
@@ -197,7 +202,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     let boardError: string | null = null;
     if (boardAutoAddEnabled()) {
       try {
-        boardAdd = await addIssueToBoard(issue.node_id, { priority: resolvedPriority, effort: resolvedEffort });
+        boardAdd = await addIssueToBoard(issue.node_id, { priority: resolvedPriority, effort: resolvedEffort }, issue.number);
       } catch (err) {
         boardError = err instanceof Error ? err.message : String(err);
         console.warn(`[okffs] Failed to add #${issue.number} to project board:`, boardError);
@@ -208,6 +213,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
       number: issue.number,
       html_url: issue.html_url,
       branchName,
+      branchNote,
       body,
       relationships: task.relationships ?? [],
       resolvedPriority,
@@ -303,7 +309,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   const results = created.map((entry, i) => {
     const lines = [
       `#${entry.number} — ${input.tasks[i].title}`,
-      entry.branchName ? `  Branch: \`${entry.branchName}\`` : `  Branch: ${epicNoBranchNote()}`,
+      `  ${entry.branchNote}`,
       `  ${entry.html_url}`,
     ];
     if (draftPRs[entry.number]) {
@@ -316,7 +322,8 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     }
     lines.push(
       ...renderBoardLines({
-        addedToBoard: Boolean(entry.boardAdd),
+        addedToBoard: Boolean(entry.boardAdd?.itemId),
+        boardUnavailable: Boolean(entry.boardAdd && !entry.boardAdd.itemId),
         boardError: entry.boardError,
         requestedPriority: entry.resolvedPriority,
         priority: entry.boardAdd?.priority ?? null,
