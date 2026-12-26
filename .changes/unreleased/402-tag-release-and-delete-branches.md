@@ -1,0 +1,3 @@
+<!-- okffs:type=Added -->
+- **Beta:** okffs can create tags and releases and delete branches from Claude cloud sessions. **You need to turn this on:** `okffs setup --cloud` writes `.github/workflows/okffs-cloud.yml`, and it works once you merge that file into your default branch. Claude's cloud blocks these steps on purpose, so read [what it allows](https://github.com/neturely/okffs#claude-cloud-sessions-beta) first ([#402](https://github.com/neturely/okffs/issues/402))
+- When a step can't be done from the cloud, okffs gives the command to run with okffs on your own computer ([#402](https://github.com/neturely/okffs/issues/402))

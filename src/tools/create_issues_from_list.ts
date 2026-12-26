@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { createIssue, updateIssueBody, getDefaultBranch, getRef, createBranch, buildBranchName } from "../github.js";
+import { createIssue, getDefaultBranch, getRef, buildBranchName } from "../github.js";
 import { config } from "../config.js";
 import { issueAppFor } from "../multisite.js";
+import { createIssueBranch } from "../issue_branch_create.js";
 import { isEpicType, epicNoBranchNote } from "../epic.js";
 import {
   boardAutoAddEnabled,
   addIssueToBoard,
+  setFieldsWithoutBoard,
   applyInitialStatus,
   renderBoardLines,
   type BoardAddResult,
@@ -100,9 +102,10 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     const issue = await createIssue(task.title, taskBody, resolvedAssignees, resolvedLabels, task.milestone);
     // Epics get no branch / **Branch:** line (#323).
     const branchName: string | null = isEpicType(resolvedType) ? null : buildBranchName(issue.number, task.title, taskApp.identifier);
+    let branchNote = branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`;
     if (branchName) {
-      await createBranch(branchName, ref.object.sha);
-      await updateIssueBody(issue.number, `${taskBody}\n\n**Branch:** \`${branchName}\``);
+      const { note } = await createIssueBranch(issue.number, branchName, { branch: defaultBranch, sha: ref.object.sha }, taskBody);
+      if (note) branchNote = note;
     }
 
     // Native Issue Type — non-fatal per task, surfaced in the entry below.
@@ -119,22 +122,25 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     let initialStatus: InitialStatusResult | null = null;
     if (boardAutoAddEnabled()) {
       try {
-        boardAdd = await addIssueToBoard(issue.node_id, { priority: resolvedPriority, effort: resolvedEffort });
+        boardAdd = await addIssueToBoard(issue.node_id, { priority: resolvedPriority, effort: resolvedEffort }, issue.number);
         initialStatus = await applyInitialStatus(boardAdd.itemId);
       } catch (err) {
         boardError = err instanceof Error ? err.message : String(err);
         console.warn(`[okffs] Failed to add #${issue.number} to project board:`, boardError);
       }
+    } else {
+      boardAdd = await setFieldsWithoutBoard(issue.number, { priority: resolvedPriority, effort: resolvedEffort });
     }
 
     const entryLines = [
       `#${issue.number} — ${task.title}`,
-      branchName ? `  Branch: \`${branchName}\`` : `  Branch: ${epicNoBranchNote()}`,
+      `  ${branchNote}`,
       `  ${issue.html_url}`,
     ];
     entryLines.push(
       ...renderBoardLines({
-        addedToBoard: Boolean(boardAdd),
+        addedToBoard: Boolean(boardAdd?.itemId),
+        boardUnavailable: boardAdd?.unavailable,
         boardError,
         requestedPriority: resolvedPriority,
         priority: boardAdd?.priority ?? null,

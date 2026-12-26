@@ -8,6 +8,8 @@ import {
 } from "../github.js";
 import { git, currentBranch } from "../git.js";
 import { config } from "../config.js";
+import { boardPullRequestInCloud } from "../board.js";
+import { CloudUnavailableError } from "../cloud.js";
 import { addIssueToProject, getProjectMetadata, setProjectFieldValue } from "../projects.js";
 import { handler as mergePullRequest } from "./merge_pull_request.js";
 
@@ -109,15 +111,20 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   // PR itself as a first-class card. Never blocks the PR/merge.
   if (config.projectEnabled) {
     try {
-      const itemId = await addIssueToProject(pr.node_id);
-      notes.push("Added the PR to the project board.");
-      if (config.promotionStatus) {
-        const meta = await getProjectMetadata();
-        const optionId = meta.statusFieldId ? meta.statusOptions.get(config.promotionStatus) : undefined;
-        if (meta.statusFieldId && optionId) {
-          await setProjectFieldValue(itemId, meta.statusFieldId, optionId);
-          notes.push(`Moved the card to "${config.promotionStatus}".`);
+      try {
+        const itemId = await addIssueToProject(pr.node_id);
+        notes.push("Added the PR to the project board.");
+        if (config.promotionStatus) {
+          const meta = await getProjectMetadata();
+          const optionId = meta.statusFieldId ? meta.statusOptions.get(config.promotionStatus) : undefined;
+          if (meta.statusFieldId && optionId) {
+            await setProjectFieldValue(itemId, meta.statusFieldId, optionId);
+            notes.push(`Moved the card to "${config.promotionStatus}".`);
+          }
         }
+      } catch (err) {
+        if (!(err instanceof CloudUnavailableError)) throw err;
+        notes.push(...(await boardPullRequestInCloud(pr.number, config.promotionStatus)));
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

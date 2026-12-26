@@ -163,6 +163,62 @@ repo/
 
 **Migrating an existing repo.** Only needed when you turn multisite on. Move each app's changelog, `.changes/unreleased/` fragments and version file under its directory; okffs warns at startup about pending root fragments no app release would assemble, an `OKFFS_APP` missing from `OKFFS_APPS`, and a root session with a registry but no `OKFFS_APP`. Existing `vX.Y.Z` tags stay as they are; an app's first release links its tag rather than a compare range. Single-site users need do nothing.
 
+## Claude cloud sessions (beta)
+
+okffs also runs in [Claude cloud sessions](https://code.claude.com/docs/en/claude-code-on-the-web), including the threads of a Claude project. **This is a beta feature that is still being tested.** Local use is unchanged: okffs detects a cloud session by itself, always tries the normal GitHub route first, and uses a cloud route only when the session refuses the normal one.
+
+**Set up a repo once.** Paste this into Claude, on your computer or in the cloud:
+
+> Set up okffs for Claude cloud in this repo: run `npx -y @neturely/okffs@latest setup --cloud`, show me what changed, then open a pull request with those files.
+
+Merge that pull request and you're done. There is nothing to add to the cloud environment, and no token is needed because Claude's cloud signs in to GitHub for you. The command writes these files:
+
+| File | What it's for |
+|---|---|
+| `.okffs-cloud` | Your okffs settings, copied from `.env` without the token. Read only in cloud sessions, so it never affects local use |
+| `.mcp.json` | Starts okffs in ordinary cloud sessions (left alone if okffs is already there) |
+| `CLAUDE.md` | A marked note at the top telling Claude to use okffs for GitHub work, and how to run it in project threads, which don't start `.mcp.json` servers |
+| `.github/workflows/okffs-cloud.yml` | Lets okffs create tags and releases and delete branches from the cloud. **Read the next section before you merge it** |
+
+The files are committed, so check them before merging, especially in a public repo.
+
+**Tags, releases and deleting branches.** Claude's cloud [blocks these for every tool](https://code.claude.com/docs/en/cloud-environments#github-proxy) on purpose. The `okffs-cloud.yml` workflow lets okffs ask GitHub Actions to do them instead, so merging that file is your decision to allow them. Set up okffs before this existed? Run the setup command again to get the file.
+
+- It works once the file is on the repo's **default branch**. Delete the file to turn it off, or run setup with `--no-workflow` to leave it out.
+- Besides board changes (below), it accepts only those three steps. It never deletes the default branch, your base or protected branches, or `main`, `master` and `develop`. okffs still asks for confirmation before deleting.
+- Each step usually takes 15 to 40 seconds. In a private repo it uses your GitHub Actions minutes.
+- GitHub doesn't start other workflows for a tag made this way. If you publish when a tag is pushed, start that workflow by hand, or publish when a release reaches `main` instead.
+
+### The Projects board from the cloud
+
+Skip this if you don't use a GitHub Projects board. From the cloud, okffs sets Priority, Effort and Issue Type on the issue itself, so they need no board, token or settings. Your organization must have those fields, and at least one recent issue in the repo must already have a Priority or Effort, because that is how okffs finds them.
+
+Claude's cloud can't reach the board, and GitHub's built-in workflow token has no access to Projects. So the same `okffs-cloud.yml` workflow needs a token of yours, saved once on GitHub. **Never paste this token into Claude.**
+
+1. [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new?name=okffs-cloud&description=Use+okffs+within+your+Claude+cloud+projects&expires_in=90&organization_projects=write&issues=read). Choose the organization that owns the board as the resource owner. Under **Repository access**, choose the repos you use okffs in. Under **Permissions**, check that Repositories has **Issues: Read-only** and Organizations has **Projects: Read and write**, and add nothing else. Copy the token.
+2. In your repo, open **Settings → Environments → New environment** and name it `okffs-cloud`.
+3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add your default branch only. This keeps a workflow on any other branch from reading the token.
+4. Under **Environment secrets**, add a secret named `OKFFS_CLOUD_TOKEN` and paste the token there.
+5. Check that your board is in the workflow: `okffs-cloud.yml` has a `BOARDS` line with your `OKFFS_PROJECT_ID`. If it's empty, set `OKFFS_PROJECT_ID` in `.env` or `.okffs-cloud`, run the setup command again and merge the changed files.
+
+Things to know:
+
+- **Protect your default branch.** Anyone who can push to it directly could change the workflow and read the token.
+- The token can change every Projects board you can edit in that organization, not only this one, because GitHub can't limit it to one board. okffs's workflow uses it only for the boards on its `BOARDS` line, so other people with write access to the repo can start the workflow, but only for this repo's issues on those boards.
+- In a public repo, okffs refuses to use the token until step 3 is done. The run's log shows the issue number and the column or priority you asked for, but what okffs reads from the board is encrypted.
+- Private repos on GitHub's Free plan can't have environment secrets. There you can save `OKFFS_CLOUD_TOKEN` as a normal repository secret, but any workflow in the repo can then read it.
+- A board owned by a personal account needs a [classic token](https://github.com/settings/tokens/new?scopes=project&description=okffs-cloud) with the `project` scope, because fine-grained tokens can't reach those boards.
+- When the token expires, okffs says so. Make a new one and replace the secret.
+- `list_issues` also takes 15 to 40 seconds longer from the cloud, because the columns come through the workflow.
+
+### When a cloud step can't be done
+
+okffs on your own computer still can. okffs gives Claude the exact command. Claude runs it there if it can reach your computer (for example with Remote Control), and otherwise gives it to you. For this you need a copy of the repo on that computer with Node.js 20.12 or newer, and okffs signed in to GitHub there through `.env` or `gh auth login`. Board moves also need your board settings in that `.env`, and tagging needs `OKFFS_TAG_RELEASE=true`.
+
+### Running a tool from the shell
+
+This works anywhere: `npx @neturely/okffs tools` lists the tools, and `npx @neturely/okffs call get_issue '{"issue_number": 42}'` runs one.
+
 ## Configuration
 
 The quickest way to configure okffs is the wizard — `npx @neturely/okffs setup` — which writes and maintains the `.env` described below for you. The rest of this section documents what it (or you, by hand) can set.
@@ -268,6 +324,13 @@ All optional; unset unless noted. Grouped by concern — the same groups appear 
 - Destructive tools require `confirmed: true`; bulk-creating tools confirm first.
 - GitHub is always the source of truth for issue state — never local.
 - **Prefer okffs tools over raw `git`/`gh`.** When an okffs tool covers the action — issues, PRs, comments, review threads (`resolve_review_thread` / `address_pr_review`), releases, project status — use it and honour its env toggles (`OKFFS_RESOLVE_THREADS`, `OKFFS_BASE_BRANCH`, `OKFFS_PROTECTED_BRANCH`, …) rather than re-deriving the behaviour. Fall back to raw `git`/`gh` only when no okffs tool fits.
+
+## Getting help
+
+- **Setup or connection problems:** run `npx @neturely/okffs setup` again. It checks your token, repo and branches against GitHub and tells you what's wrong.
+- **Questions and bugs:** search the [open issues](https://github.com/neturely/okffs/issues) first, then [open a new one](https://github.com/neturely/okffs/issues/new). Include what you asked Claude to do, the full error message, and your okffs and Node.js versions.
+
+Issues are public, so never paste your GitHub token or the contents of your `.env`.
 
 ## Contributing
 

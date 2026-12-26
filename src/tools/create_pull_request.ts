@@ -13,6 +13,7 @@ import {
   markPullRequestReady,
   getRepoDefaultBranch,
   addIssueComment,
+  summarizeGitHubError,
 } from "../github.js";
 import { config } from "../config.js";
 import { updateProjectDocs } from "../docs.js";
@@ -261,13 +262,19 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   const existing = await getOpenPullRequestForBranch(branchName);
   let pr: { number: number; html_url: string };
   let action: string;
+  let draftNote = "";
 
   if (existing) {
     await updatePullRequest(existing.number, { title, body });
+    action = "updated";
     if (existing.draft) {
       try {
-        await markPullRequestReady(existing.node_id);
+        await markPullRequestReady(existing.node_id, existing.number);
+        action = "finalized (marked ready)";
       } catch (err) {
+        // Say so: it used to be reported as ready anyway (#374).
+        action = "updated, but still a draft";
+        draftNote = `\n\n⚠️ Could not mark the PR ready for review — ${summarizeGitHubError(err)}. Mark it ready on GitHub.`;
         console.warn(
           `[okffs] Failed to mark PR #${existing.number} ready for review — leaving it as a draft.`,
           err instanceof Error ? err.message : err
@@ -275,7 +282,6 @@ export async function handler(input: z.infer<typeof inputSchema>) {
       }
     }
     pr = { number: existing.number, html_url: existing.html_url };
-    action = existing.draft ? "finalized (marked ready)" : "updated";
   } else if (draftMode) {
     // Empty-branch backfill — open a draft tracking PR (createDraftPullRequest
     // returns just number + html_url, which is all we surface below).
@@ -308,6 +314,6 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     : "";
 
   return {
-    content: [{ type: "text" as const, text: `PR #${pr.number} ${action}: ${pr.html_url}${fragmentNote}${autoCloseNote}${protectedNote}${guidanceNote}` }],
+    content: [{ type: "text" as const, text: `PR #${pr.number} ${action}: ${pr.html_url}${draftNote}${fragmentNote}${autoCloseNote}${protectedNote}${guidanceNote}` }],
   };
 }

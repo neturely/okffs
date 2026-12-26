@@ -10,9 +10,14 @@
 // and throws when unconfigured — precisely the state `okffs setup` runs in.
 import "./env_bootstrap.js";
 
+import { relaunchForCloudProxy } from "./relaunch.js";
 import { isCliInvocation, runCli } from "./cli/index.js";
 
 const args = process.argv.slice(2);
+
+// Claude cloud sessions only (#373); null everywhere else.
+const relaunched = await relaunchForCloudProxy();
+if (relaunched !== null) process.exit(relaunched);
 
 if (isCliInvocation(args)) {
   const code = await runCli(args);

@@ -8,7 +8,9 @@ import { gitignoreCoversEnv, appendEnvIgnore } from "../cli/gitignore.js";
 
 import { allKeys } from "../cli/manifest.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "../cli/env.js";
-import { packageVersion } from "../cli/banner.js";
+import { isCloudSession } from "../cloud.js";
+import { CLOUD_SETTINGS_FILE, NEVER_COMMIT } from "../cli/cloud_files.js";
+import { packageSpec, packageVersion } from "../package_spec.js";
 
 export const name = "configure";
 
@@ -19,11 +21,12 @@ export const description =
   "Existing configured values that you don't pass are left untouched. Keys are validated against the manifest — unknown keys are rejected. " +
   "Typically called by the /okffs:setup prompt after interviewing the user; not usually called directly. Secrets (GITHUB_TOKEN) are masked in the response. " +
   "Multisite: pass `app` to write `{app}/.env` (that app directory's own .env, which inherits the root's) instead — OKFFS_APP is set to the app automatically. " +
+  "In a Claude cloud session it writes the committed .okffs-cloud file instead (never the token). " +
   "Unless `ensure_gitignore` is false, a missing depth-agnostic `.env` rule is appended to the repo's .gitignore so no .env (root or app) can be committed.";
 
 export const inputSchema = z.object({
   set: z
-    .record(z.string())
+    .record(z.string(), z.string())
     .optional()
     .describe("Map of okffs env var name → value to set, e.g. { OKFFS_BASE_BRANCH: \"develop\", OKFFS_AUTO_PR: \"true\" }. Booleans are the strings \"true\"/\"false\"."),
   declined: z
@@ -80,13 +83,20 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     }
     set.OKFFS_APP = app;
   }
-  const envPath = app ? join(process.cwd(), app, ".env") : join(process.cwd(), ".env");
+  // A .env written in a cloud session disappears with it, so write the committed
+  // cloud settings file instead (#373). It must never receive the token.
+  const cloud = isCloudSession();
+  if (cloud) for (const key of NEVER_COMMIT) delete set[key];
+  const fileName = cloud ? CLOUD_SETTINGS_FILE : ".env";
+  const envPath = app ? join(process.cwd(), app, fileName) : join(process.cwd(), fileName);
   const parsed = parseEnv(envPath);
+  const removed = cloud ? [...NEVER_COMMIT].filter((key) => parsed.values[key]) : [];
 
   // Seed from the existing file so untouched vars are preserved, then apply the
   // caller's changes on top.
   const collected: Collected = {};
   for (const key of parsed.known) {
+    if (cloud && NEVER_COMMIT.has(key)) continue; // someone added it by hand
     const val = parsed.values[key];
     collected[key] = val !== undefined && val !== "" ? { state: "set", value: val } : { state: "declined", value: "" };
   }
@@ -112,7 +122,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
 
   // .gitignore must cover .env at every depth (root AND app directories).
   let gitignoreNote = "";
-  if (input.ensure_gitignore !== false) {
+  if (input.ensure_gitignore !== false && !cloud) {
     try {
       const giPath = join(findGitRoot(process.cwd()) ?? process.cwd(), ".gitignore");
       const content = existsSync(giPath) ? readFileSync(giPath, "utf8") : "";
@@ -130,14 +140,18 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   const declinedLine = declined.length ? `  declined (left unset): ${declined.join(", ")}` : "";
   const summary = [
     `Wrote ${envPath} (okffs v${packageVersion()}).`,
-    parsed.exists ? "Updated the okffs-managed block; your other variables and comments were preserved." : "Created a new .env with the okffs-managed block.",
+    parsed.exists ? "Updated the okffs-managed block; your other variables and comments were preserved." : `Created a new ${fileName} with the okffs-managed block.`,
     setLines.length ? `Set ${setLines.length} variable(s):` : "",
     ...setLines,
     declinedLine,
+    removed.length ? `⚠ Removed ${removed.join(", ")} from ${fileName}. If that file was ever committed, the value is still in the git history: revoke the token on GitHub now.` : "",
+    cloud && set.OKFFS_PROJECT_ID ? `The board changed, so also run \`npx -y ${packageSpec()} setup --cloud\`: okffs's workflow only serves the board named in it.` : "",
     gitignoreNote,
-    app ? `This is ${app}/.env — it inherits the root .env; run okffs from inside ${app}/ to act as that app.` : "",
+    app ? `This is ${app}/${fileName} — it inherits the root ${fileName}; run okffs from inside ${app}/ to act as that app.` : "",
     "",
-    "Reminder: restart the MCP server (or Claude Code) so okffs re-reads .env.",
+    cloud
+      ? `Reminder: commit ${fileName} and merge it; new cloud sessions read it from there. It holds no token, because Claude's cloud signs in to GitHub for you.`
+      : "Reminder: restart the MCP server (or Claude Code) so okffs re-reads .env.",
   ]
     .filter(Boolean)
     .join("\n");

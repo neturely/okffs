@@ -14,6 +14,8 @@
 import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
+import { isCloudSession } from "./cloud.js";
+import { CLOUD_SETTINGS_FILE, NEVER_COMMIT } from "./cli/cloud_files.js";
 
 /**
  * Walk up from `start` to the nearest directory containing a `.git` entry (a
@@ -76,5 +78,31 @@ export function loadEnv(cwd: string = process.cwd(), target: NodeJS.ProcessEnv =
     const result = dotenv.config({ path: file, processEnv: target as dotenv.DotenvPopulateInput, quiet: true });
     if (!result.error) loaded.push(file);
   }
+  if (isCloudSession(target)) loaded.push(...loadCloudSettings(cwd, gitRoot, target));
   return { loaded, gitRoot };
+}
+
+// Claude cloud sessions have no .env (it's git-ignored), so read the committed
+// settings file there (#373): closer file first, and never over a value that is
+// already set. Not read at all outside a cloud session.
+function loadCloudSettings(cwd: string, gitRoot: string | null, target: NodeJS.ProcessEnv): string[] {
+  const loaded: string[] = [];
+  for (const env of envFilesFor(cwd, gitRoot)) {
+    const file = path.join(path.dirname(env), CLOUD_SETTINGS_FILE);
+    let content: string;
+    try {
+      content = fs.readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const [key, value] of Object.entries(dotenv.parse(content))) {
+      if (NEVER_COMMIT.has(key)) {
+        console.warn(`[okffs] Ignoring ${key} in ${CLOUD_SETTINGS_FILE}: it is a committed file, so a token there is exposed. Remove it and revoke the token.`);
+      } else if (target[key] === undefined) {
+        target[key] = value;
+      }
+    }
+    loaded.push(file);
+  }
+  return loaded;
 }

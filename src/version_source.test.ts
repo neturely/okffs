@@ -67,3 +67,10 @@ test("a package.json bump validates before writing anything", () => {
   assert.throws(() => writeVersionBump(dir, src, "1.0.0", "1.0.1"), /package-lock\.json/);
   assert.match(fs.readFileSync(path.join(dir, "package.json"), "utf8"), /1\.0\.0/); // untouched
 });
+
+test("a package.json written without spaces is bumped and keeps its formatting", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "package.json"), '{"name":"x","version":"1.0.0"}');
+  writeVersionBump(dir, readVersionSource(dir), "1.0.0", "1.1.0");
+  assert.equal(fs.readFileSync(path.join(dir, "package.json"), "utf8"), '{"name":"x","version":"1.1.0"}');
+});

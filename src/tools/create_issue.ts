@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { createIssue, updateIssueBody, getDefaultBranch, getRef, createBranch, buildBranchName, createDraftPullRequest, summarizeGitHubError } from "../github.js";
+import { createIssue, getDefaultBranch, getRef, buildBranchName, createDraftPullRequest, summarizeGitHubError } from "../github.js";
 import { config } from "../config.js";
 import { issueAppFor } from "../multisite.js";
+import { createIssueBranch } from "../issue_branch_create.js";
 import { isEpicType, epicNoBranchNote } from "../epic.js";
 import { pushEmptyInitCommit } from "../git.js";
 import {
   boardAutoAddEnabled,
   addIssueToBoard,
+  setFieldsWithoutBoard,
   applyInitialStatus,
   renderBoardLines,
   getBoardFieldOptions,
@@ -124,19 +126,23 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   const resolvedEffort = input.effort ?? config.defaultEffort;
   const resolvedType = input.type ?? config.defaultType;
 
+  // Resolve the base before creating anything, so a bad base leaves no issue behind (#374).
+  const defaultBranch = await getDefaultBranch();
+  const baseSha = (await getRef(defaultBranch)).object.sha;
+
   const issue = await createIssue(input.title, issueBody, resolvedAssignees, resolvedLabels, input.milestone);
 
   // Epics (#323) get no branch, **Branch:** line, init commit or draft PR — a
   // draft PR's `Closes #N` would close the epic on merge while its children are
   // still open. Everything else (board, labels, type, relationships) applies.
   const isEpic = isEpicType(resolvedType);
-  const branchName: string | null = isEpic ? null : buildBranchName(issue.number, input.title, issueApp.identifier);
+  let branchName: string | null = isEpic ? null : buildBranchName(issue.number, input.title, issueApp.identifier);
+  let branchNote = branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`;
 
-  const defaultBranch = await getDefaultBranch();
   if (branchName) {
-    const ref = await getRef(defaultBranch);
-    await createBranch(branchName, ref.object.sha);
-    await updateIssueBody(issue.number, `${issueBody}\n\n**Branch:** \`${branchName}\``);
+    const outcome = await createIssueBranch(issue.number, branchName, { branch: defaultBranch, sha: baseSha }, issueBody);
+    if (outcome.note) branchNote = outcome.note;
+    if (!outcome.created) branchName = null; // nothing to push to or open a draft PR from
   }
 
   // Set the native GitHub Issue Type (Task/Bug/Feature/…). Non-fatal, like the
@@ -156,11 +162,13 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   let boardError: string | null = null;
   if (boardAutoAddEnabled()) {
     try {
-      boardAdd = await addIssueToBoard(issue.node_id, { priority: resolvedPriority, effort: resolvedEffort });
+      boardAdd = await addIssueToBoard(issue.node_id, { priority: resolvedPriority, effort: resolvedEffort }, issue.number);
     } catch (err) {
       boardError = err instanceof Error ? err.message : String(err);
       console.warn("[okffs] Failed to add issue to project board:", boardError);
     }
+  } else {
+    boardAdd = await setFieldsWithoutBoard(issue.number, { priority: resolvedPriority, effort: resolvedEffort });
   }
 
   let draftPRUrl: string | null = null;
@@ -206,7 +214,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
 
   const lines = [
     `Issue #${issue.number} created: ${issue.html_url}`,
-    branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`,
+    branchNote,
   ];
 
   if (draftPRUrl) {
@@ -240,10 +248,11 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     );
   }
 
-  const addedToBoard = Boolean(boardAdd);
+  const addedToBoard = Boolean(boardAdd?.itemId);
   lines.push(
     ...renderBoardLines({
       addedToBoard,
+      boardUnavailable: boardAdd?.unavailable,
       boardError,
       requestedPriority: resolvedPriority,
       priority: boardAdd?.priority ?? null,

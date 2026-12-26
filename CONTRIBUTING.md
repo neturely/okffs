@@ -75,14 +75,10 @@ Use conventional commits:
 
 Maintainer only. Requires an npm account with maintainer access to `@neturely/okffs` (published publicly via `publishConfig.access`).
 
-1. **Prepare the release** with the `prepare_release` tool (ask Claude, e.g. *"prepare a release"* or *"prepare release X.Y.Z"*). It bumps `package.json` + `package-lock.json`, rolls the CHANGELOG, and opens a release PR. Review and merge it, then merge to `main`.
-2. **Tag and push** the version (replace `X.Y.Z` with the release):
-   ```bash
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
+1. **Prepare the release** with the `prepare_release` tool (ask Claude, e.g. *"prepare a release"* or *"prepare release X.Y.Z"*). It bumps `package.json` + `package-lock.json`, rolls the CHANGELOG, and opens a release PR. Review and merge it.
+2. **Merge to `main`.** GitHub Actions sees a version without a tag and does the rest: npm, the `vX.Y.Z` tag, the MCP Registry and the GitHub Release. **The merge is the release**, so only merge to `main` when the version should go out. A merge that does not change the version publishes nothing.
 
-GitHub Actions publishes to npm automatically on semver tags (`v*.*.*`), so **do not run `npm publish` manually** — it would collide with CI. Publishing uses **npm Trusted Publishing** (GitHub OIDC) — no `NPM_TOKEN` secret: the `@neturely/okffs` package on npmjs.com trusts `neturely/okffs`'s `publish.yml` workflow. `prepare_release` deliberately stops before tagging so the irreversible publish stays a manual decision.
+Pushing a `vX.Y.Z` tag by hand still works. If a run fails halfway, re-run it: finished steps are skipped. **Do not run `npm publish` manually.** Publishing uses **npm Trusted Publishing** (GitHub OIDC) — no `NPM_TOKEN` secret: the `@neturely/okffs` package on npmjs.com trusts `neturely/okffs`'s `publish.yml` workflow. `prepare_release` never publishes: merging to `main` stays a manual decision.
 
 ## Codebase search
 

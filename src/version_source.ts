@@ -59,6 +59,12 @@ export function readVersionSource(rootAbs: string): VersionSource {
   };
 }
 
+/** Replace the first `count` version fields, keeping the file's own spacing (`"version":"1.0.0"` is valid too). */
+function bumpVersionField(content: string, from: string, to: string, count: number, label: string): string {
+  const key = content.match(/"version"\s*:\s*/)?.[0] ?? '"version": ';
+  return replaceExactly(content, `${key}"${from}"`, `${key}"${to}"`, count, label);
+}
+
 /**
  * Write the bumped version into the source's files. Computes every new content
  * before writing so a validation failure can't leave a partial bump on disk.
@@ -70,10 +76,10 @@ export function writeVersionBump(rootAbs: string, source: VersionSource, from: s
     const pkgPath = path.join(rootAbs, PKG);
     // Targeted version-field edits avoid reformatting; package-lock has two
     // self-version fields (root + packages[""]).
-    writes.push([pkgPath, replaceExactly(fs.readFileSync(pkgPath, "utf8"), `"version": "${from}"`, `"version": "${to}"`, 1, PKG)]);
+    writes.push([pkgPath, bumpVersionField(fs.readFileSync(pkgPath, "utf8"), from, to, 1, PKG)]);
     if (source.files.includes(LOCK)) {
       const lockPath = path.join(rootAbs, LOCK);
-      writes.push([lockPath, replaceExactly(fs.readFileSync(lockPath, "utf8"), `"version": "${from}"`, `"version": "${to}"`, 2, LOCK)]);
+      writes.push([lockPath, bumpVersionField(fs.readFileSync(lockPath, "utf8"), from, to, 2, LOCK)]);
     }
   } else {
     writes.push([path.join(rootAbs, VERSION_FILE), `${to}\n`]);

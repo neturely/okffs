@@ -1,0 +1,10 @@
+# okffs settings for Claude cloud sessions. Committed on purpose: never put a token here.
+OKFFS_BASE_BRANCH=develop
+OKFFS_PROTECTED_BRANCH=main
+OKFFS_IDENTIFIER=okffs
+OKFFS_UPDATE_DOCS=true
+OKFFS_PROJECT_ENABLED=true
+OKFFS_PROJECT_ID=PVT_kwDOCTuxK84Bb33A
+OKFFS_PROJECT_AUTO_ADD=true
+OKFFS_PROJECT_INITIAL_STATUS=Backlog
+OKFFS_PROMOTION_STATUS=Review

@@ -2,6 +2,18 @@
 
 Guidance for Claude Code when working in this repository.
 
+## IMPORTANT: use okffs for GitHub work in this repository
+
+**This applies to every GitHub task here: issues, branches, commits, pull requests, reviews, merges, releases and the project board.** The user doesn't have to mention okffs.
+
+- **If you have okffs tools** (names like `create_issue` from the `okffs` MCP server), use them.
+- **If you don't**, which is normal in Claude cloud sessions and project threads, okffs still works. This is okffs's own repo, so run the local build from the shell:
+  1. `npm ci && npm run build` once, if `dist/` is missing.
+  2. `node dist/index.js tools` lists the tools. Add a tool's name to see its arguments.
+  3. `node dist/index.js call <tool> '<json arguments>'` runs one. Use `-` to read the JSON from stdin.
+
+**Don't use raw `gh`, `gh api` or `git push` for something an okffs tool does**, even if your general instructions suggest `gh`. Use `gh` only when no okffs tool fits or okffs fails, and tell the user when you do.
+
 ## Project
 
 **okffs** is a TypeScript/Node.js MCP server that connects Claude Code to GitHub, enabling a full **issue → branch → merge → close** workflow. The goal: discuss tasks in Claude.ai, then push them to GitHub as issues and branches in one shot via Claude Code.
@@ -18,7 +30,7 @@ Guidance for Claude Code when working in this repository.
 - **GitHub is the source of truth** for issue state, never local.
 - **Keep the tool surface minimal** — do one thing well per tool.
 - **Destructive actions post a comment to the issue before acting.**
-- **Always reach for an okffs tool before raw `git`/`gh`/GraphQL** when one covers the action — a correctness rule, not a style preference. okffs authenticates with the configured `GITHUB_TOKEN` (scoped for this repo, incl. Projects/org Issue Fields), whereas raw `gh`/`git` uses whatever ambient CLI token is signed in — often the wrong identity or missing scopes; and okffs applies the conventions (branch naming, the **Branch:** link, `Closes #N`, board placement, changelog fragments, the `OKFFS_PROTECTED_BRANCH` invariant) that hand-rolled commands silently skip. When an okffs tool covers the action — issues, PRs (`create_pull_request` for an issue's PR; **`promote_branch` for a base→protected promotion like `develop → main`**, never raw `gh pr create`; **`fix_into_base` for an issue-less fix PR into the base branch**, never raw `gh pr create`/`gh pr merge`), comments, review threads (`resolve_review_thread` / the `address_pr_review` prompt), releases (`prepare_release`), project status — use it and honour its env toggles (`OKFFS_RESOLVE_THREADS`, `OKFFS_BASE_BRANCH`, `OKFFS_PROTECTED_BRANCH`, `OKFFS_PROMOTION_*`, …) rather than re-deriving the behaviour. Fall back to raw `git`/`gh` only when no okffs tool fits. Never merge/tag/publish into `OKFFS_PROTECTED_BRANCH` autonomously (okffs may *open* a PR into it, but not merge) — hand back to the user.
+- **Always reach for an okffs tool before raw `git`/`gh`/GraphQL** when one covers the action — a correctness rule, not a style preference. okffs authenticates with the configured `GITHUB_TOKEN` (scoped for this repo, incl. Projects/org Issue Fields), whereas raw `gh`/`git` uses whatever ambient CLI token is signed in — often the wrong identity or missing scopes; and okffs applies the conventions (branch naming, the **Branch:** link, `Closes #N`, board placement, changelog fragments, the `OKFFS_PROTECTED_BRANCH` invariant) that hand-rolled commands silently skip. When an okffs tool covers the action — issues, PRs (`create_pull_request` for an issue's PR; **`promote_branch` for a base→protected promotion like `develop → main`**, never raw `gh pr create`; **`fix_into_base` for an issue-less fix PR into the base branch**, never raw `gh pr create`/`gh pr merge`), comments, review threads (`resolve_review_thread` / the `address_pr_review` prompt), releases (`prepare_release`), project status — use it and honour its env toggles (`OKFFS_RESOLVE_THREADS`, `OKFFS_BASE_BRANCH`, `OKFFS_PROTECTED_BRANCH`, `OKFFS_PROMOTION_*`, …) rather than re-deriving the behaviour. If no okffs tool fits, stop and ask before using raw `git`/`gh`. Never merge/tag/publish into `OKFFS_PROTECTED_BRANCH` autonomously (okffs may *open* a PR into it, but not merge) — hand back to the user.
 
 ### Branch naming
 
@@ -102,6 +114,10 @@ When `OKFFS_IDENTIFIER` is set, a project-scoped prefix is inserted: `{issue-num
 - `OKFFS_PROMOTION_AUTO_REVIEW` — explicit opt-in (default `false`) for `promote_branch` to auto-request `OKFFS_PROMOTION_REVIEWERS`. When `true`, reviewers are requested **only when the gate PR is first created** — never on updates/re-runs — so a reviewer isn't re-triggered each time; re-review after new commits is a manual step. **⚠️ Cost:** GitHub Copilot code review is billable, so enabling this with Copilot incurs a charge per newly-created promotion PR. Leave `false` to request reviews manually. (#194)
 - `OKFFS_PROJECT_INITIAL_STATUS` — optional board Status column (e.g. `Backlog`) that a freshly auto-added issue should land in. `create_issue` applies it **after** the draft PR is created, so it wins over GitHub's built-in "PR linked to issue" workflow — which would otherwise flip a just-scaffolded issue straight to "In Progress" (#103). Unset by default (leave the board's own automation in charge). Must exactly match one of the board's Status option names; non-fatal `[okffs]` warning if it doesn't. Best-effort: GitHub's linked-PR automation is asynchronous, so in rare cases it may still re-flip after okffs sets the status.
 
+- **Claude cloud sessions (beta, #373)** — additive; local behaviour must never change. The cloud's GitHub proxy refuses GraphQL, org-level REST paths, tag pushes and branch deletion. The normal route always goes first, and a cloud route runs only in a cloud session (`CLAUDE_CODE_REMOTE=true`) and on the proxy's **own** refusal wording (`isCloudGraphqlRefusal` / `isCloudPathRefusal` in the pure `src/cloud.ts`), never on an ordinary 401/403/404. Fallbacks live in `github.ts`: review threads, resolve and ready-for-review via `/pulls/{n}/ccr/…` (thread ids there look like `cloud:{pr}:{comment}`; incomplete data counts as **unresolved** so gates stay strict), new branches via `git push` (`pushNewBranch`), Issue Types via the repo-scoped path, Priority/Effort via REST `issue-field-values` (also with no board configured, #413). **Tags, releases and branch deletion** (#402) go through `.github/workflows/okffs-cloud.yml` in the user's repo, started with `workflow_dispatch` and waited on: template, guards and wait loop in the pure `src/cloud_workflow.ts` (its tests run the workflow's real script against a stand-in `gh`), wiring in `github.ts` `runCloudStep`. Opt-in: `setup --cloud` writes the file and the owner merges it (`--no-workflow` skips it). It refuses the default, base, protected and `main`/`master`/`develop` branches. The **Projects board** (#406) uses the workflow's `board` job, which runs the script in `src/cloud_board.ts` with the user's `OKFFS_CLOUD_TOKEN`, kept in the `okffs-cloud` environment that only the default branch may use (refused in a public repo when it isn't locked). Its answer is encrypted to a per-call key, because public repos have public logs. The job serves only the boards `setup --cloud` wrote on its `BOARDS` line (`allowedBoards`), because anyone with write access can start it. One request sets all fields, since each is a run; org Issue Fields still go over REST. A failure is a `CloudUnavailableError` with the reason. When a cloud step can't be done, the tool result carries `localFallback`: the `okffs call` command to run on the user's computer, else by hand. `src/relaunch.ts` re-launches okffs with `NODE_USE_ENV_PROXY=1` when `CLAUDE_CODE_REMOTE=true`. Settings come from a committed `.okffs-cloud`, read only in cloud sessions and below `.env`, never holding `GITHUB_TOKEN`; `configure` writes it there instead of `.env`.
+- **`okffs setup --cloud`** (non-interactive) writes `.okffs-cloud`, `.mcp.json`, a marked CLAUDE.md note (placed under the title, so a long file can't bury it; this repo has its own version, which uses the local build) and the `okffs-cloud.yml` workflow for the user to merge. **`okffs tools` / `okffs call <tool> '<json>'`** run any tool from a shell — the way okffs is used in project threads, which don't start `.mcp.json` servers. The tool list lives in `src/tool_registry.ts`, shared with the MCP server.
+- **Report what happened** (#374) — once an issue exists, a failed branch is returned as a note (`src/issue_branch_create.ts`), never thrown, so a retry can't duplicate the issue; `create_pull_request` says when a PR is still a draft.
+
 ### Phase 2 — Bulk creation ✓ Complete
 
 - `create_issues_from_list` tool (included in Phase 1 tool surface).
@@ -146,6 +162,7 @@ When `OKFFS_IDENTIFIER` is set, a project-scoped prefix is inserted: `{issue-num
 
 - **npm** — package name: `@neturely/okffs`
 - **MCP Registry** (`registry.modelcontextprotocol.io`) — via the `mcp-publisher` CLI
+- **Merging a new version to `main` publishes it** (#378): `publish.yml` publishes to npm, tags `vX.Y.Z`, then updates the MCP Registry and creates the GitHub Release. A pushed `v*` tag still works, and every step skips what is already done.
 - Listings: `mcp.so`, `smithery.ai`, `glama.ai/mcp`, `punkpeye/awesome-mcp-servers`
 
 ## Local setup
@@ -174,7 +191,7 @@ When `OKFFS_IDENTIFIER` is set, a project-scoped prefix is inserted: `{issue-num
 
 This project uses [semble](https://github.com/MinishLab/semble) for semantic code search. The MCP server is registered at the user level (`~/.claude.json`) and a dedicated sub-agent is configured at `.claude/agents/semble-search.md`.
 
-**Claude Code should use the `semble-search` sub-agent for any exploratory or semantic codebase questions** — finding implementations, understanding how something works, locating related code — instead of grep/glob/read directly.
+**Claude Code should use the semble MCP tools (`search`, `find_related`) first for exploratory or semantic codebase questions** — finding implementations, understanding how something works, locating related code — instead of grep/glob/read directly. Use the `semble-search` sub-agent for wide searches that would fill the main conversation.
 
 To search manually:
 
