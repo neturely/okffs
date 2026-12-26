@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLOUD_WORKFLOW_MISSING, cloudWorkflow, keptBranches, withoutCloudSteps, runStep, stepInputs, type CloudStepDeps } from "./cloud_workflow.js";
+import { CLOUD_WORKFLOW_MISSING, CLOUD_WORKFLOW_OLD, cloudWorkflow, keptBranches, withoutCloudSteps, runStep, stepInputs, type CloudStepDeps } from "./cloud_workflow.js";
 
 // ── The workflow's own script, run for real against a stand-in `gh` ─────────
 
@@ -86,6 +86,8 @@ bash("a release needs its tag, and a pre-release is never marked latest", () => 
   assert.ok(full.calls.includes("body=- `a` $(id)\n- b"));
   assert.match(full.calls, /prerelease=false -f make_latest=true/);
   assert.match(run({ ...env, PRERELEASE: "true" }).calls, /prerelease=true -f make_latest=false/);
+  assert.match(run({ ...env, LATEST: "true" }).calls, /make_latest=true/);
+  assert.match(run({ ...env, LATEST: "false" }).calls, /prerelease=false -f make_latest=false/);
 });
 
 test("keptBranches adds configured branches once and drops unusable names", () => {
@@ -126,6 +128,7 @@ test("runStep reports success only when the run succeeded", async () => {
 test("runStep explains a missing workflow, a refused start and a slow run", async () => {
   const start = (msg: string) => deps({ start: async () => { throw new Error(msg); } });
   assert.deepEqual(await runStep(step, start('GitHub API error 404: {"message":"Not Found"}')), { ok: false, why: CLOUD_WORKFLOW_MISSING });
+  assert.deepEqual(await runStep(step, start('GitHub API error 422: {"message":"Unexpected inputs provided: [\\"latest\\"]"}')), { ok: false, why: CLOUD_WORKFLOW_OLD });
   const refused = await runStep(step, start("GitHub API error 403: no"));
   assert.match(refused.ok ? "" : refused.why, /could not be started \(GitHub API error 403: no\)/);
   const slow = await runStep(step, deps({ conclusion: async () => null }));

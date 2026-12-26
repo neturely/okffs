@@ -624,6 +624,7 @@ export interface PullRequestDetail {
   state: string; // "open" | "closed"
   draft: boolean;
   merged: boolean;
+  merge_commit_sha: string | null;
   mergeable: boolean | null; // null while GitHub is still computing it
   mergeable_state: string; // clean | unstable | dirty | blocked | behind | draft | has_hooks | unknown
   html_url: string;
@@ -911,12 +912,12 @@ export interface MergedPullRequest {
   merged_at: string | null;
 }
 
-/** The most recently merged PR for head→base, or null. */
+/** The most recently merged PR for head→base, or null. The API can't sort by merge time, and a late comment changes the updated order. */
 export async function getLatestMergedPullRequestForBranch(head: string, base: string): Promise<MergedPullRequest | null> {
   const prs = await request<MergedPullRequest[]>(
     `/repos/${owner}/${repo}/pulls?head=${owner}:${head}&base=${base}&state=closed&sort=updated&direction=desc&per_page=100`
   );
-  return prs.find((p) => p.merged_at) ?? null;
+  return prs.filter((p) => p.merged_at).sort((a, b) => b.merged_at!.localeCompare(a.merged_at!))[0] ?? null;
 }
 
 /** First-parent sha of a commit (the base tip before a merge/squash landed), or null. */
@@ -991,15 +992,15 @@ export async function getReleaseByTag(tag: string): Promise<{ html_url: string }
 }
 
 /** Create a GitHub Release for an existing tag. */
-export async function createRelease(input: { tag: string; name: string; body: string; prerelease: boolean }): Promise<{ html_url: string }> {
+export async function createRelease(input: { tag: string; name: string; body: string; prerelease: boolean; latest: boolean }): Promise<{ html_url: string }> {
   try {
     return await request(`/repos/${owner}/${repo}/releases`, {
       method: "POST",
-      body: JSON.stringify({ tag_name: input.tag, name: input.name, body: input.body, prerelease: input.prerelease, make_latest: input.prerelease ? "false" : "true" }),
+      body: JSON.stringify({ tag_name: input.tag, name: input.name, body: input.body, prerelease: input.prerelease, make_latest: String(input.latest) }),
     });
   } catch (err) {
     if (!isCloudPathRefusal(err)) throw err;
-    const result = await runCloudStep({ step: "create-release", name: input.tag, title: input.name, notes: input.body, prerelease: input.prerelease });
+    const result = await runCloudStep({ step: "create-release", name: input.tag, title: input.name, notes: input.body, prerelease: input.prerelease, ...(input.latest || input.prerelease ? {} : { latest: false }) });
     if (!result.ok) throw new CloudUnavailableError(result.why);
     return (await getReleaseByTag(input.tag)) ?? { html_url: `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(input.tag)}` };
   }

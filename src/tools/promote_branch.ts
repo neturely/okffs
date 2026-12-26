@@ -9,25 +9,18 @@ import {
   requestReviewers,
   getPullRequestReview,
   getLatestMergedPullRequestForBranch,
-  getCommitParentSha,
-  getTagSha,
-  createTag,
-  getFileContentAtRef,
   getRef,
-  getReleaseByTag,
-  createRelease,
   getPullRequest,
   mergePullRequest,
   type PullRequestDetail,
 } from "../github.js";
 import { verifyMergeableWithWait, prLabel } from "../pr_gates.js";
-import { decideTags, renderTagReport, type AppVersionProbe } from "../tagging.js";
+import { planTags, applyTags } from "../release_tagging.js";
 import { probeAppVersions } from "../app_versions.js";
-import { extractChangelogSection, releaseTitle, isPrereleaseVersion, releaseNotes } from "../release_notes.js";
 import { summarizeReleases, renderReleaseSection, renderReleaseNote } from "../release_summary.js";
 import { config } from "../config.js";
 import { boardPullRequestInCloud } from "../board.js";
-import { CloudUnavailableError, isCloudSession, localFallback } from "../cloud.js";
+import { CloudUnavailableError, localFallback } from "../cloud.js";
 import { addIssueToProject, getProjectMetadata, setProjectFieldValue } from "../projects.js";
 import { summarizeReviewThreads, renderReviewGateWarning } from "../review_gate.js";
 import {
@@ -55,7 +48,7 @@ export const description =
   "A re-run on an existing gate PR also reports its unresolved review threads (e.g. Copilot feedback that landed after " +
   "the review was requested) and points at the address_pr_review loop — so re-running promote_branch is the way to " +
   "check the release gate before handing the merge to the user. With OKFFS_TAG_RELEASE=true, a re-run AFTER the gate PR " +
-  "has been merged tags the release(s) it carried (v1.2.0, or finance-1.2.0 per app whose version changed) on the merge commit. " +
+  "has been merged tags the release(s) it carried (v1.2.0, or finance-1.2.0 per app whose version changed) on the merge commit. To ONLY tag a merged release, use tag_release: this tool also opens a new PR when head has newer work. " +
   "With OKFFS_AUTO_MERGE_PROTECTED=true, a re-run on an EXISTING gate PR merges it into the protected branch (OKFFS_PROTECTED_MERGE_METHOD) " +
   "once every gate passes — open, non-draft, no conflicts, all checks green, no pending requested review, every thread resolved — and, " +
   "with OKFFS_TAG_RELEASE too, tags in the same call: the fully handled promotion. Never on the call that creates the PR. " +
@@ -297,7 +290,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     const lines = [`Promotion PR #${pr.number} merged into \`${base}\`: ${pr.html_url}`];
     if (tagNote) notes.unshift(tagNote);
     lines.push("", ...notes);
-    if (!config.tagRelease) lines.push("", `Tag the release yourself (OKFFS_TAG_RELEASE is off).`);
+    if (!config.tagRelease) lines.push("", `OKFFS_TAG_RELEASE is off, so nothing was tagged. If this carried a release, tag_release can tag it once the user agrees.`);
     return text(lines.join("\n"));
   }
 
@@ -326,91 +319,8 @@ async function tagMergedPromotion(head: string, base: string): Promise<string | 
   try {
     const merged = await getLatestMergedPullRequestForBranch(head, base);
     if (!merged || !merged.merge_commit_sha) return null;
-    const mergeSha = merged.merge_commit_sha;
-    const [parentSha, tip] = await Promise.all([getCommitParentSha(mergeSha), getRef(base)]);
-    const pairs = await probeAppVersions(mergeSha, parentSha);
-    const probes: AppVersionProbe[] = pairs.map((p) => ({
-      name: p.name,
-      tagPrefix: p.tagPrefix,
-      versionAtMerge: p.versionAtA,
-      versionAtParent: p.versionAtB,
-    }));
-    const candidates = probes.filter((p) => p.versionAtMerge).map((p) => `${p.tagPrefix}${p.versionAtMerge}`);
-    const existingTags = new Map<string, string>();
-    for (const tag of candidates) {
-      const sha = await getTagSha(tag);
-      if (sha) existingTags.set(tag, sha);
-    }
-    const decisions = decideTags(probes, { mergeCommitSha: mergeSha, protectedTipSha: tip.object.sha, existingTags });
-    const failures: Array<{ tag: string; error: string }> = [];
-    for (const d of decisions) {
-      if (d.action !== "tag") continue;
-      try {
-        await createTag(d.tag, d.sha);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.warn(`[okffs] Failed to create tag ${d.tag}:`, msg);
-        failures.push({ tag: d.tag, error: msg });
-      }
-    }
-    const report = renderTagReport(merged.number, decisions, failures);
-
-    // GitHub Release entry per tag (#337): for every tag that now points at the
-    // merge commit (just created, or already there), create the Release when
-    // none exists — notes from the app's CHANGELOG section at the merge commit.
-    // Idempotent, so a CI that also creates one (like okffs's publish.yml,
-    // which skips when it exists) never conflicts. Best-effort per tag.
-    const releaseLines: string[] = [];
-    for (const d of decisions) {
-      if (d.action !== "tag" && d.action !== "already") continue;
-      if (d.action === "tag" && failures.some((f) => f.tag === d.tag)) continue;
-      const version = probes.find((p) => p.name === d.app)?.versionAtMerge ?? d.tag.replace(/^.*?(\d+\.\d+\.\d+.*)$/, "$1");
-      try {
-        if (await getReleaseByTag(d.tag)) {
-          if (d.action === "tag") releaseLines.push(`📝 Release for ${d.tag} already exists.`);
-          continue;
-        }
-        const roots = pairs.find((p) => p.name === d.app)?.roots ?? [""];
-        let section: string | null = null;
-        for (const root of roots) {
-          const cl = await getFileContentAtRef(`${root ? `${root}/` : ""}CHANGELOG.md`, mergeSha);
-          section = cl ? extractChangelogSection(cl, version) : null;
-          if (section) break;
-        }
-        let rel: { html_url: string };
-        try {
-          rel = await createRelease({
-            tag: d.tag,
-            name: releaseTitle(d.app, version, d.tag),
-            body: releaseNotes(section, d.app, version),
-            prerelease: isPrereleaseVersion(version),
-          });
-        } catch (err) {
-          // Race with tag-triggered CI that also creates the Release (e.g. this
-          // repo's publish.yml): created between our 404 and this POST → 422
-          // "already_exists". Re-fetch and treat as the idempotent success it is.
-          const msg = err instanceof Error ? err.message : String(err);
-          const existing = /already_exists|GitHub API error 422/.test(msg) ? await getReleaseByTag(d.tag) : null;
-          if (!existing) throw err;
-          releaseLines.push(`📝 Release for ${d.tag} was created concurrently (by CI): ${existing.html_url}`);
-          continue;
-        }
-        releaseLines.push(`📝 Release "${releaseTitle(d.app, version, d.tag)}" created: ${rel.html_url}${section ? "" : " (no changelog section found — fallback notes)"}`);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.warn(`[okffs] Failed to create the GitHub Release for ${d.tag}:`, msg);
-        releaseLines.push(`⚠️ Could not create the GitHub Release for ${d.tag}: ${msg} — create it by hand (the tag stands).`);
-      }
-    }
-    const cloudLines: string[] = [];
-    if (isCloudSession()) {
-      const tagged = decisions.some((d) => d.action === "tag" && !failures.some((f) => f.tag === d.tag));
-      if (tagged) cloudLines.push("ℹ️ GitHub doesn't start other workflows for a tag made from a cloud session. If this repo publishes when a tag is pushed, start that workflow by hand.");
-      if (failures.length || releaseLines.some((l) => l.startsWith("⚠️"))) {
-        cloudLines.push(localFallback("promote_branch", { head, base }, "with OKFFS_TAG_RELEASE=true set there"));
-      }
-    }
-    return [report, ...releaseLines, ...cloudLines].filter(Boolean).join("\n") || null;
+    const plan = await planTags(merged.number, merged.merge_commit_sha, base);
+    return await applyTags(plan, () => localFallback("promote_branch", { head, base }, "with OKFFS_TAG_RELEASE=true set there"));
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(`[okffs] Release tagging check failed:`, msg);

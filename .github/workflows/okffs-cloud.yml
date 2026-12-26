@@ -34,6 +34,10 @@ on:
         description: Mark it as a pre-release (create-release)
         type: boolean
         default: false
+      latest:
+        description: Mark it as the latest release (create-release)
+        type: boolean
+        default: true
       request:
         description: What to do on the board, as JSON (board)
         type: string
@@ -65,6 +69,7 @@ jobs:
           TITLE: ${{ inputs.title }}
           NOTES: ${{ inputs.notes }}
           PRERELEASE: ${{ inputs.prerelease }}
+          LATEST: ${{ inputs.latest }}
         run: |
           stop() { echo "::error title=okffs::$1"; exit 1; }
           github_said() { stop "GitHub answered: $(tr '\r\n' '  ' <<< "$1" | sed 's/ *$//' | cut -c1-300)."; }
@@ -92,7 +97,7 @@ jobs:
               ;;
             create-release)
               out=$(gh api "$api/git/ref/tags/$NAME" 2>&1) || stop "The tag $NAME doesn't exist, so it can't be released."
-              latest=true; [[ "$PRERELEASE" != true ]] || latest=false
+              latest=true; [[ "$PRERELEASE" != true && "$LATEST" != false ]] || latest=false
               out=$(gh api "$api/releases" -f tag_name="$NAME" -f name="${TITLE:-$NAME}" -f body="$NOTES" -F prerelease="$PRERELEASE" -f make_latest="$latest" 2>&1 >/dev/null) || github_said "$out"
               ;;
             *) stop "Unknown step." ;;

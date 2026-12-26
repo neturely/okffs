@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extractChangelogSection, releaseTitle, isPrereleaseVersion, releaseNotes } from "./release_notes.js";
+import { extractChangelogSection, releaseTitle, isPrereleaseVersion, releaseNotes, isLatestRelease } from "./release_notes.js";
 
 const cl = `# Changelog
 
@@ -33,4 +33,11 @@ test("releaseTitle, isPrereleaseVersion, releaseNotes", () => {
   assert.equal(isPrereleaseVersion("1.0.0-rc.1+build-2"), true);
   assert.equal(releaseNotes("body", null, "1.0.0"), "body");
   assert.match(releaseNotes(null, "health", "0.1.0"), /health\/CHANGELOG\.md/);
+});
+
+test("isLatestRelease: not for a prerelease or when the branch already has a newer version", () => {
+  assert.equal(isLatestRelease("1.2.0", "1.2.0"), true);
+  assert.equal(isLatestRelease("1.2.0", null), true);
+  assert.equal(isLatestRelease("1.2.0", "1.10.0"), false);
+  assert.equal(isLatestRelease("1.2.0-rc.1", "1.2.0-rc.1"), false);
 });
