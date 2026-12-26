@@ -55,7 +55,7 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
   const mcpPath = join(root, ".mcp.json");
   let mcp: string | null;
   try {
-    mcp = addToMcpJson(read(mcpPath));
+    mcp = addToMcpJson(read(mcpPath), packageVersion());
   } catch (err) {
     console.error(`.mcp.json could not be read (${err instanceof Error ? err.message : err}). Fix it, then run this again. Nothing was changed.`);
     return 1;
@@ -75,7 +75,7 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
   }
 
   const guide = !existsSync(join(root, "CLAUDE.md")) && existsSync(join(root, ".claude/CLAUDE.md")) ? ".claude/CLAUDE.md" : "CLAUDE.md";
-  writeFileSync(join(root, guide), withCloudGuidance(read(join(root, guide))), "utf8");
+  writeFileSync(join(root, guide), withCloudGuidance(read(join(root, guide)), packageVersion()), "utf8");
   files.push(guide);
 
   // The owner's opt-in is merging this file (#402).
