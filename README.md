@@ -177,7 +177,7 @@ Merge that pull request and you're done. There is nothing to add to the cloud en
 |---|---|
 | `.okffs-cloud` | Your okffs settings, copied from `.env` without the token. Read only in cloud sessions, so it never affects local use |
 | `.mcp.json` | Starts okffs in ordinary cloud sessions (left alone if okffs is already there) |
-| `CLAUDE.md` | A short marked note telling Claude how to run okffs in project threads, which don't start `.mcp.json` servers |
+| `CLAUDE.md` | A marked note at the top telling Claude to use okffs for GitHub work, and how to run it in project threads, which don't start `.mcp.json` servers |
 | `.github/workflows/okffs-cloud.yml` | Lets okffs create tags and releases and delete branches from the cloud. **Read the next section before you merge it** |
 
 The files are committed, so check them before merging, especially in a public repo.

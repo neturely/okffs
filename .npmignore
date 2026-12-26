@@ -12,3 +12,4 @@ instructions
 *.md
 !README.md
 !CHANGELOG.md
+.okffs-cloud
