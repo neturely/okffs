@@ -150,6 +150,7 @@ When `OKFFS_IDENTIFIER` is set, a project-scoped prefix is inserted: `{issue-num
 
 - **npm** — package name: `@neturely/okffs`
 - **MCP Registry** (`registry.modelcontextprotocol.io`) — via the `mcp-publisher` CLI
+- **Merging a new version to `main` publishes it** (#378): `publish.yml` publishes to npm, tags `vX.Y.Z`, then updates the MCP Registry and creates the GitHub Release. A pushed `v*` tag still works, and every step skips what is already done.
 - Listings: `mcp.so`, `smithery.ai`, `glama.ai/mcp`, `punkpeye/awesome-mcp-servers`
 
 ## Local setup

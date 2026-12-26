@@ -1,10 +1,24 @@
 name: Publish to npm and MCP Registry
 
+# Two ways to release, same job (#378):
+# - Merge a new version to main: it is published, then tagged here. Tagging and
+#   publishing share one workflow because a tag created with GITHUB_TOKEN does
+#   not start other workflows, and npm Trusted Publishing only trusts this file.
+# - Push a `v*` tag by hand.
+# Every publishing step skips what is already done, so a failed run can be
+# re-run, and a main push plus a tag push for one commit release only once.
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch: {}   # manual: runs the verify-only job (publishes nothing)
+
+# Runs for the same commit wait for each other instead of racing.
+concurrency:
+  group: publish-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   # Manual pre-flight — checks the package is reachable on npm and MCP Registry
@@ -12,7 +26,7 @@ jobs:
   # Publishing (OIDC, #329): there is no stored token to check, so npm auth is
   # only proven by a real publish — make sure the Trusted Publisher is
   # configured on npmjs.com (@neturely/okffs → Settings → Trusted Publisher →
-  # GitHub Actions: neturely / okffs / publish.yml) before cutting a tag.
+  # GitHub Actions: neturely / okffs / publish.yml) before releasing.
   verify:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -30,7 +44,7 @@ jobs:
       - name: Check the package is reachable on npm (no publish, no token)
         run: |
           echo "Published @neturely/okffs: $(npm view @neturely/okffs version)"
-          echo "note: npm auth is OIDC Trusted Publishing — only a real tag publish proves it."
+          echo "note: npm auth is OIDC Trusted Publishing — only a real publish proves it."
 
       - name: Install mcp-publisher
         run: curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
@@ -42,7 +56,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # write: create the GitHub Release from the pushed tag (#156)
+      contents: write   # write: create the tag (#378) and the GitHub Release (#156)
       id-token: write   # OIDC: npm Trusted Publishing (#329) and mcp-publisher's github-oidc auth — no stored tokens
     steps:
       - uses: actions/checkout@v7
@@ -51,12 +65,6 @@ jobs:
         with:
           node-version: 'lts/*'
           registry-url: 'https://registry.npmjs.org'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build
-        run: npm run build
 
       - name: Resolve version, dist-tag, prerelease flag
         id: pkg
@@ -74,15 +82,39 @@ jobs:
             echo "dist_tag=latest"  >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Verify tag matches package.json version
+      # main without a new version (its tag is on an earlier commit) is a normal
+      # push, not a release: everything below is skipped.
+      - name: Decide whether this push is a release
+        id: plan
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          pkg="${{ steps.pkg.outputs.version }}"
-          if [ "$tag" != "$pkg" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $pkg — refusing to publish."
-            exit 1
+          version="${{ steps.pkg.outputs.version }}"
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version — refusing to publish."
+              exit 1
+            fi
+          else
+            # An annotated tag also lists the commit it points at, as `^{}`, last.
+            refs="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}")"
+            tagged="$(printf '%s\n' "$refs" | tail -n 1 | cut -f 1)"
+            if [ -n "$tagged" ] && [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+              echo "release=false" >> "$GITHUB_OUTPUT"
+              echo "::notice::$tag was already released from $tagged — nothing to publish."
+              exit 0
+            fi
           fi
-          echo "Tag matches package.json ($pkg); publishing to dist-tag '${{ steps.pkg.outputs.dist_tag }}'."
+          echo "release=true" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag to dist-tag '${{ steps.pkg.outputs.dist_tag }}'."
+
+      - name: Install dependencies
+        if: steps.plan.outputs.release == 'true'
+        run: npm ci
+
+      - name: Build
+        if: steps.plan.outputs.release == 'true'
+        run: npm run build
 
       # npm Trusted Publishing (OIDC, #329): no stored NPM_TOKEN — npm exchanges
       # the job's id-token (permissions: id-token: write, above) for a
@@ -90,19 +122,41 @@ jobs:
       # bundled with the LTS Node, hence the upgrade. OIDC publishes carry
       # provenance automatically.
       - name: Upgrade npm for Trusted Publishing
+        if: steps.plan.outputs.release == 'true'
         run: npm install -g npm@latest
 
       - name: Publish to npm
-        run: npm publish --tag "${{ steps.pkg.outputs.dist_tag }}"
+        if: steps.plan.outputs.release == 'true'
+        run: |
+          version="${{ steps.pkg.outputs.version }}"
+          if [ -n "$(npm view "@neturely/okffs@$version" version 2>/dev/null || true)" ]; then
+            echo "::notice::$version is already on npm — skipping."
+            exit 0
+          fi
+          npm publish --tag "${{ steps.pkg.outputs.dist_tag }}"
+
+      # After npm, so a tag always points at a version that was really published.
+      - name: Create the tag when it does not exist yet
+        if: steps.plan.outputs.release == 'true' && github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ steps.plan.outputs.tag }}"
+          if [ -n "$(git ls-remote origin "refs/tags/$tag")" ]; then
+            echo "::notice::$tag already exists — skipping."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$(git rev-parse HEAD)" >/dev/null
+          echo "::notice::Tagged $tag."
 
       # ---- MCP Registry (io.github.neturely/okffs) — stable releases only ----
       - name: Sync server.json version to package.json
-        if: steps.pkg.outputs.prerelease == 'false'
+        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
         run: |
           node -e "const fs=require('fs');const v=require('./package.json').version;const s=require('./server.json');s.version=v;s.packages.forEach(p=>p.version=v);fs.writeFileSync('server.json',JSON.stringify(s,null,2)+'\n')"
 
       - name: Wait for npm to expose mcpName (registry verification reads it)
-        if: steps.pkg.outputs.prerelease == 'false'
+        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
         run: |
           for i in $(seq 1 30); do
             got="$(npm view "@neturely/okffs@${{ steps.pkg.outputs.version }}" mcpName 2>/dev/null || true)"
@@ -112,34 +166,41 @@ jobs:
           echo "::error::mcpName not visible on npm after timeout; registry publish would fail"; exit 1
 
       - name: Install mcp-publisher
-        if: steps.pkg.outputs.prerelease == 'false'
+        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
         run: |
           curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
 
       - name: Authenticate to MCP Registry via GitHub OIDC
-        if: steps.pkg.outputs.prerelease == 'false'
+        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish to MCP Registry
-        if: steps.pkg.outputs.prerelease == 'false'
-        run: ./mcp-publisher publish
+        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'false'
+        run: |
+          version="${{ steps.pkg.outputs.version }}"
+          if curl -fsS -o /dev/null "https://registry.modelcontextprotocol.io/v0/servers/io.github.neturely%2Fokffs/versions/$version" 2>/dev/null; then
+            echo "::notice::$version is already in the MCP Registry — skipping."
+            exit 0
+          fi
+          ./mcp-publisher publish
 
       - name: Prerelease summary
-        if: steps.pkg.outputs.prerelease == 'true'
+        if: steps.plan.outputs.release == 'true' && steps.pkg.outputs.prerelease == 'true'
         run: echo "::notice::Prerelease ${{ steps.pkg.outputs.version }} published to npm dist-tag 'next'. MCP Registry publish skipped (stable-only)."
 
-      # ---- GitHub Release (all tags; prereleases flagged) — #156 -------------
+      # ---- GitHub Release (every release; prereleases flagged) — #156 ----
       # Runs LAST — after npm AND the MCP Registry publish — so a Release is only
       # created once the whole publish pipeline has succeeded; a failed registry
       # publish shouldn't leave a Release that looks "done". Notes come from the
       # matching CHANGELOG.md section; idempotent (skips if the release exists).
       # Stable → --latest; prerelease → --prerelease.
       - name: Create GitHub Release
+        if: steps.plan.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${{ steps.pkg.outputs.version }}"
-          tag="$GITHUB_REF_NAME"
+          tag="${{ steps.plan.outputs.tag }}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "::notice::Release $tag already exists — skipping creation."
             exit 0
