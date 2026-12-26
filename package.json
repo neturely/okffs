@@ -1,6 +1,6 @@
 {
   "name": "@neturely/okffs",
-  "version": "0.16.0-rc.0",
+  "version": "0.16.0",
   "mcpName": "io.github.neturely/okffs",
   "description": "MCP server that connects Claude Code to GitHub — create and manage issues and branches without leaving your editor.",
   "type": "module",
@@ -8,6 +8,10 @@
   "bin": {
     "okffs": "dist/index.js"
   },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm run build",

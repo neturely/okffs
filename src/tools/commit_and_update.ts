@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { addIssueComment, getIssue, extractBranchFromBody } from "../github.js";
 import { isEpicType, issueTypeName, epicToolRefusal } from "../epic.js";
-import { git, gitOutput, currentBranch } from "../git.js";
+import { git, gitOutput, currentBranch, checkoutBranch } from "../git.js";
 import { resolveIssueBranch } from "../issue_branch.js";
 import { renderAutopilotDecisions, AUTOPILOT_DECISIONS_DESCRIPTION } from "../autopilot.js";
 import { matchSecretPaths, buildAutoCommitMessage, splitCommitMessage } from "../staging.js";
@@ -112,7 +112,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   let skippedUntracked: string[] = [];
   try {
     if (branchName && previousBranch !== branchName) {
-      git(["checkout", branchName]);
+      checkoutBranch(branchName);
     }
 
     // Staging is tracked-modified only (`git add -u`) unless include_untracked

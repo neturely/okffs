@@ -166,14 +166,22 @@ const END_LINE = `# ${"═".repeat(23)} ${END_MARKER} ${"═".repeat(24)}`;
 /**
  * Assemble the full .env: the preserved user preamble, then okffs's managed
  * block (regenerated from the manifest + collected values), then the preserved
- * user postamble. Only the managed block is okffs's to rewrite.
+ * user postamble. Only the managed block is okffs's to rewrite. `cloud` writes
+ * the texts for the committed .okffs-cloud file, where a token has no place.
  */
-export function serializeEnv(collected: Collected, preamble: string, postamble: string, version?: string): string {
+export function serializeEnv(collected: Collected, preamble: string, postamble: string, version?: string, cloud = false): string {
   const block: string[] = [
     START_LINE,
-    "# Managed by `okffs setup` — regenerated on every run; set these via",
-    "# `okffs setup`, not by hand. Your own variables and comments OUTSIDE this",
-    "# block are left untouched.",
+    ...(cloud
+      ? [
+          "# okffs's settings for Claude cloud sessions, written by `okffs setup --cloud`.",
+          "# Committed on purpose: never put a token here.",
+        ]
+      : [
+          "# Managed by `okffs setup` — regenerated on every run; set these via",
+          "# `okffs setup`, not by hand. Your own variables and comments OUTSIDE this",
+          "# block are left untouched.",
+        ]),
     ...(version ? [`# okffs:configured-version=${version}`] : []),
     "",
   ];
@@ -183,7 +191,7 @@ export function serializeEnv(collected: Collected, preamble: string, postamble: 
     if (!keys.some((k) => collected[k])) continue; // whole section unasked — skip it
 
     block.push(`# ${section.title}`);
-    if (section.blurb) block.push(`# ${section.blurb}`);
+    if (section.blurb && !(cloud && section.id === "auth")) block.push(`# ${section.blurb}`);
     for (const k of keys) emitVar(block, k, collected);
     block.push("");
   }

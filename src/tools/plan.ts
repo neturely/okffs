@@ -11,7 +11,7 @@ import {
 import { config } from "../config.js";
 import { issueAppFor } from "../multisite.js";
 import { isEpicType, epicNoBranchNote } from "../epic.js";
-import { git, currentBranch } from "../git.js";
+import { git, currentBranch, checkoutBranch } from "../git.js";
 import {
   boardAutoAddEnabled,
   addIssueToBoard,
@@ -252,7 +252,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
       for (const entry of created) {
         if (!entry.branchName) continue; // epic — nothing to diverge
         try {
-          git(["checkout", entry.branchName]);
+          checkoutBranch(entry.branchName);
           git(["commit", "--allow-empty", "-m", `chore: init branch for #${entry.number}`]);
           git(["push", "origin", entry.branchName]);
         } catch (err) {

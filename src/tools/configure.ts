@@ -104,7 +104,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   for (const key of declined) collected[key] = { state: "declined", value: "" };
 
   try {
-    const contents = serializeEnv(collected, parsed.preamble, parsed.postamble, packageVersion());
+    const contents = serializeEnv(collected, parsed.preamble, parsed.postamble, packageVersion(), cloud);
     writeEnv(envPath, contents);
   } catch (err) {
     return {
