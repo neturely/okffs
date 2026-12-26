@@ -190,3 +190,12 @@ uvx --from "semble[mcp]" semble search "your query" .
 ## Recent Changes
 
 See [CHANGELOG.md](CHANGELOG.md) for the full, per-version history and [Releases](https://github.com/neturely/okffs/releases) for release notes. This file's tool and phase sections above are kept current; the changelog is the single source of dated change history.
+
+<!-- okffs:cloud:start -->
+## okffs in Claude cloud sessions
+
+If this is a Claude cloud session and the okffs MCP tools aren't available (project threads don't start `.mcp.json` servers), run okffs from the shell instead of using raw `git`/`gh`:
+
+- `npx -y @neturely/okffs@latest tools` lists the tools; add a tool name for its arguments.
+- `npx -y @neturely/okffs@latest call <tool> '<json arguments>'` runs one. Use `-` to read the JSON from stdin.
+<!-- okffs:cloud:end -->
