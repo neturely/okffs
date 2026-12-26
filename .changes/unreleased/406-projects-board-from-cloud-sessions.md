@@ -1,0 +1,2 @@
+<!-- okffs:type=Added -->
+- **Beta:** okffs can move and add cards and read columns on a GitHub Projects board from Claude cloud sessions. **You need to set this up:** save a GitHub token for the board once, in an environment only your default branch can use. Follow [the steps](https://github.com/neturely/okffs#the-projects-board-from-the-cloud) ([#406](https://github.com/neturely/okffs/issues/406))

@@ -214,7 +214,7 @@ export function cloudNote(env: NodeJS.ProcessEnv = process.env): string {
   return (
     "\n\nCLAUDE CLOUD SESSION (beta support): okffs switches to cloud-friendly GitHub routes by itself. " +
     "Creating tags and releases and deleting branches go through okffs's workflow in the repo, which takes up to a minute and works only once the user has merged the file from `okffs setup --cloud`. " +
-    "The Projects board (update_project_status and card placement) can't be reached. " +
+    "The Projects board goes the same way, and also needs a token the user saves on GitHub; never ask them to paste it to you. " +
     "When okffs says a step wasn't done, don't retry it or work around it: follow the message, which gives the command to run with okffs on the user's computer. " +
     "Settings come from the committed .okffs-cloud file (written by `okffs setup --cloud` or the configure tool), not a .env file."
   );

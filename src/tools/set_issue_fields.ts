@@ -2,7 +2,6 @@ import { z } from "zod";
 import { getIssue } from "../github.js";
 import { config } from "../config.js";
 import { addIssueToBoard, type BoardFieldOutcome } from "../board.js";
-import { BOARD_UNAVAILABLE } from "../cloud.js";
 import { applyIssueType } from "../issue_types.js";
 
 export const name = "set_issue_fields";
@@ -46,7 +45,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
         // Priority/Effort via the shared, org-Issue-Field-aware path — identical
         // handling and surfacing to create_issue.
         const result = await addIssueToBoard(issue.node_id, { priority: input.priority, effort: input.effort }, input.issue_number);
-        if (!result.itemId) lines.push(`Board card skipped — ${BOARD_UNAVAILABLE}`);
+        if (!result.itemId) lines.push(`Board card skipped — ${result.unavailable}`);
         if (result.priority) lines.push(renderOutcome("Priority", input.priority!, result.priority));
         if (result.effort) lines.push(renderOutcome("Effort", input.effort!, result.effort));
       } catch (err) {

@@ -1,12 +1,15 @@
-// Tags, releases and branch deletion from Claude cloud sessions (beta, #402).
+// Tags, releases, branch deletion (#402) and the Projects board (#406) from Claude
+// cloud sessions (beta).
 // Pure — no imports from github.ts.
 //
-// The cloud's GitHub proxy refuses those three writes but allows starting a
+// The cloud's GitHub proxy refuses all of these but allows starting a
 // workflow, so okffs asks a small workflow in the user's own repository to do
 // them. It is opt-in: nothing happens until the owner merges the file that
 // `okffs setup --cloud` writes. The checks inside the workflow guard against
 // mistakes; they are not a security boundary, because anyone who can push a
 // branch can already add a workflow.
+
+import { BOARD_ENVIRONMENT, BOARD_SCRIPT, BOARD_SECRET, BOARD_SETUP_URL, type BoardRequest } from "./cloud_board.js";
 
 export const CLOUD_WORKFLOW_FILE = "okffs-cloud.yml";
 export const CLOUD_WORKFLOW_PATH = `.github/workflows/${CLOUD_WORKFLOW_FILE}`;
@@ -27,6 +30,9 @@ export function cloudWorkflow(kept: string[]): string {
 # What it does: Claude cloud sessions can't create tags or releases, or delete
 # branches. With this file on your default branch, okffs asks GitHub Actions to do
 # those steps instead. Merging it is how you allow that. Delete it to turn it off.
+#
+# The board job stays unused until you save a token for the Projects board:
+# ${BOARD_SETUP_URL}
 name: okffs cloud
 run-name: "okffs: \${{ inputs.step }} \${{ inputs.name }}"
 
@@ -37,9 +43,9 @@ on:
         description: What to do
         required: true
         type: choice
-        options: [delete-branch, create-tag, create-release]
+        options: [delete-branch, create-tag, create-release, board]
       name:
-        description: The branch or tag name
+        description: The branch, tag or issue
         required: true
         type: string
       sha:
@@ -55,12 +61,20 @@ on:
         description: Mark it as a pre-release (create-release)
         type: boolean
         default: false
+      request:
+        description: What to do on the board, as JSON (board)
+        type: string
+      key:
+        description: The key to encrypt the board's answer with (board)
+        type: string
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   okffs:
+    if: inputs.step != 'board'
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -110,23 +124,52 @@ jobs:
             *) stop "Unknown step." ;;
           esac
           echo "Done: $STEP $NAME"
+
+  board:
+    if: inputs.step == 'board'
+    # The token is saved in this environment, which only the default branch may use.
+    environment:
+      name: ${BOARD_ENVIRONMENT}
+      deployment: false
+    permissions:
+      actions: read
+      issues: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Update or read the board
+        shell: bash
+        env:
+          BOARD_TOKEN: \${{ secrets.${BOARD_SECRET} }}
+          READ_TOKEN: \${{ github.token }}
+          PRIVATE: \${{ github.event.repository.private }}
+          DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}
+          REQUEST: \${{ inputs.request }}
+          KEY: \${{ inputs.key }}
+          SETUP_URL: ${BOARD_SETUP_URL}
+        run: |
+          node - <<'OKFFS_SCRIPT'
+${BOARD_SCRIPT.split("\n").map((l) => (l ? `          ${l}` : "")).join("\n")}
+          OKFFS_SCRIPT
 `;
 }
 
 export type CloudStep =
   | { step: "delete-branch"; name: string }
   | { step: "create-tag"; name: string; sha: string }
-  | { step: "create-release"; name: string; title: string; notes: string; prerelease: boolean };
+  | { step: "create-release"; name: string; title: string; notes: string; prerelease: boolean }
+  | { step: "board"; name: string; request: BoardRequest; key: string };
 
 /** `why` is a full sentence for the user. */
-export type CloudStepResult = { ok: true } | { ok: false; why: string };
+export type CloudStepResult = { ok: true; runId: number } | { ok: false; why: string };
 
 // GitHub caps all dispatch inputs together at 65,535 characters.
 const MAX_NOTES = 60_000;
 
 /** The dispatch inputs for a step. GitHub takes every value as a string. */
 export function stepInputs(step: CloudStep): Record<string, string> {
-  const inputs = Object.fromEntries(Object.entries(step).map(([k, v]) => [k, String(v)]));
+  const inputs = Object.fromEntries(Object.entries(step).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]));
   if (inputs.notes?.length > MAX_NOTES) inputs.notes = `${inputs.notes.slice(0, MAX_NOTES)}\n\n(Shortened. See the changelog for the rest.)`;
   return inputs;
 }
@@ -180,7 +223,7 @@ export async function runStep(step: CloudStep, deps: CloudStepDeps): Promise<Clo
       continue;
     }
     if (conclusion === null) continue;
-    if (conclusion === "success") return { ok: true };
+    if (conclusion === "success") return { ok: true, runId: run.id };
     const reason = await deps.stopReason(run.id).catch(() => null);
     return { ok: false, why: `${reason ?? `okffs's cloud workflow ended with "${conclusion}".`} Run: ${run.url}` };
   }

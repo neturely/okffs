@@ -9,7 +9,7 @@ import { CLOUD_WORKFLOW_MISSING, cloudWorkflow, keptBranches, runStep, stepInput
 // ── The workflow's own script, run for real against a stand-in `gh` ─────────
 
 const script = (() => {
-  const body = cloudWorkflow(keptBranches("develop", "main", "stable")).split("        run: |\n")[1];
+  const body = cloudWorkflow(keptBranches("develop", "main", "stable")).split("        run: |\n")[1].split("\n\n  board:")[0];
   return body.split("\n").map((l) => l.slice(10)).join("\n");
 })();
 
@@ -115,7 +115,7 @@ test("stepInputs sends strings and shortens notes GitHub would refuse", () => {
 
 test("runStep reports success only when the run succeeded", async () => {
   let polls = 0;
-  assert.deepEqual(await runStep(step, deps({ conclusion: async () => (++polls < 3 ? null : "success") })), { ok: true });
+  assert.deepEqual(await runStep(step, deps({ conclusion: async () => (++polls < 3 ? null : "success") })), { ok: true, runId: 1 });
   assert.equal(polls, 3);
   const failed = await runStep(step, deps({ conclusion: async () => "failure", stopReason: async () => "It is protected." }));
   assert.deepEqual(failed, { ok: false, why: "It is protected. Run: run-url" });
@@ -134,5 +134,5 @@ test("runStep explains a missing workflow, a refused start and a slow run", asyn
 
 test("a failed status read doesn't end the wait", async () => {
   let n = 0;
-  assert.deepEqual(await runStep(step, deps({ conclusion: async () => { if (++n === 1) throw new Error("blip"); return "success"; } })), { ok: true });
+  assert.deepEqual(await runStep(step, deps({ conclusion: async () => { if (++n === 1) throw new Error("blip"); return "success"; } })), { ok: true, runId: 1 });
 });

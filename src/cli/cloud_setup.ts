@@ -11,6 +11,7 @@ import { isValidAppName } from "../apps.js";
 import { packageVersion } from "./banner.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "./env.js";
 import { CLOUD_SETTINGS_FILE, addToMcpJson, committable, defaultBranchSettings, withCloudGuidance } from "./cloud_files.js";
+import { BOARD_SETUP_URL } from "../cloud_board.js";
 import { CLOUD_WORKFLOW_PATH, cloudWorkflow, keptBranches } from "../cloud_workflow.js";
 
 const read = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
@@ -103,6 +104,7 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
             "  three through GitHub Actions instead, so merging it is your decision to allow them. It never deletes",
             "  the default branch, your base or protected branches, or main, master and develop.",
             "  It works once it is on the default branch. Private repos use Actions minutes for each step.",
+            `  To use a Projects board from the cloud too, save a token for it on GitHub: ${BOARD_SETUP_URL}`,
             "  Leave it out with --no-workflow; okffs then tells you which steps to do by hand.",
             "",
           ]

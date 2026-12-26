@@ -6,9 +6,10 @@
 // memoized) rather than hardcoded. All calls no-op / throw clearly when the
 // feature is disabled or the token lacks Projects permission.
 
-import { graphqlRequest, owner, repo } from "./github.js";
+import { graphqlRequest, owner, repo, runBoardRequest } from "./github.js";
 import { config } from "./config.js";
 import { asBoardError, CloudUnavailableError, isCloudGraphqlRefusal } from "./cloud.js";
+import type { BoardSetAnswer } from "./cloud_board.js";
 import {
   pickProjectItem,
   mapProjectFieldsByIssue,
@@ -71,6 +72,15 @@ function requireProjectId(): string {
     );
   }
   return config.projectId;
+}
+
+/**
+ * Set fields on an issue's or PR's card through okffs's workflow, once a cloud
+ * session has refused the normal route. One request does it all, because each
+ * one is a workflow run.
+ */
+export function setBoardFieldsInCloud(number: number, fields: Record<string, string>, add: boolean): Promise<BoardSetAnswer> {
+  return runBoardRequest({ op: "set", project: requireProjectId(), number, add, fields });
 }
 
 let metadataCache: Promise<ProjectMetadata> | null = null;
@@ -364,6 +374,17 @@ export async function getProjectItemForIssue(issueNumber: number): Promise<strin
 // covered without paginating.
 export async function getProjectFieldsByIssueNumber(): Promise<Map<number, ProjectItemFields>> {
   const projectId = requireProjectId();
+  let nodes: IssueProjectItemsNode[];
+  try {
+    nodes = await fetchIssueProjectItems();
+  } catch (err) {
+    if (!(err instanceof CloudUnavailableError)) throw err;
+    nodes = await runBoardRequest<IssueProjectItemsNode[]>({ op: "list", project: projectId });
+  }
+  return mapProjectFieldsByIssue(nodes, projectId);
+}
+
+async function fetchIssueProjectItems(): Promise<IssueProjectItemsNode[]> {
   const data = await projectCall(() =>
     graphqlRequest<{
       repository: {
@@ -398,7 +419,7 @@ export async function getProjectFieldsByIssueNumber(): Promise<Map<number, Proje
     )
   );
 
-  return mapProjectFieldsByIssue(data.repository?.issues.nodes ?? [], projectId);
+  return data.repository?.issues.nodes ?? [];
 }
 
 // Map of issue number → its org-level Issue Field single-select values, keyed by

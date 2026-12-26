@@ -26,7 +26,8 @@ import { probeAppVersions } from "../app_versions.js";
 import { extractChangelogSection, releaseTitle, isPrereleaseVersion, releaseNotes } from "../release_notes.js";
 import { summarizeReleases, renderReleaseSection, renderReleaseNote } from "../release_summary.js";
 import { config } from "../config.js";
-import { isCloudSession, localFallback } from "../cloud.js";
+import { boardPullRequestInCloud } from "../board.js";
+import { CloudUnavailableError, isCloudSession, localFallback } from "../cloud.js";
 import { addIssueToProject, getProjectMetadata, setProjectFieldValue } from "../projects.js";
 import { summarizeReviewThreads, renderReviewGateWarning } from "../review_gate.js";
 import {
@@ -242,20 +243,25 @@ export async function handler(input: z.infer<typeof inputSchema>) {
 
   if (config.projectEnabled) {
     try {
-      // addIssueToProject takes any content node id — a PR node id boards the PR
-      // itself as a first-class card (Projects v2 accepts PRs, not just issues).
-      const itemId = await addIssueToProject(pr.node_id);
-      notes.push(`Added the PR to the project board.`);
-      if (config.promotionStatus) {
-        const meta = await getProjectMetadata();
-        const optionId = meta.statusFieldId ? meta.statusOptions.get(config.promotionStatus) : undefined;
-        if (meta.statusFieldId && optionId) {
-          await setProjectFieldValue(itemId, meta.statusFieldId, optionId);
-          notes.push(`Moved the card to "${config.promotionStatus}".`);
-        } else {
-          const opts = [...meta.statusOptions.keys()].join(", ") || "none";
-          notes.push(`⚠️ OKFFS_PROMOTION_STATUS "${config.promotionStatus}" is not a board column (available: ${opts}) — left the card in its default column.`);
+      try {
+        // addIssueToProject takes any content node id — a PR node id boards the PR
+        // itself as a first-class card (Projects v2 accepts PRs, not just issues).
+        const itemId = await addIssueToProject(pr.node_id);
+        notes.push(`Added the PR to the project board.`);
+        if (config.promotionStatus) {
+          const meta = await getProjectMetadata();
+          const optionId = meta.statusFieldId ? meta.statusOptions.get(config.promotionStatus) : undefined;
+          if (meta.statusFieldId && optionId) {
+            await setProjectFieldValue(itemId, meta.statusFieldId, optionId);
+            notes.push(`Moved the card to "${config.promotionStatus}".`);
+          } else {
+            const opts = [...meta.statusOptions.keys()].join(", ") || "none";
+            notes.push(`⚠️ OKFFS_PROMOTION_STATUS "${config.promotionStatus}" is not a board column (available: ${opts}) — left the card in its default column.`);
+          }
         }
+      } catch (err) {
+        if (!(err instanceof CloudUnavailableError)) throw err;
+        notes.push(...(await boardPullRequestInCloud(pr.number, config.promotionStatus)));
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
