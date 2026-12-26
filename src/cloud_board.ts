@@ -15,6 +15,15 @@ export const CLOUD_ENVIRONMENT = "okffs-cloud";
 export const CLOUD_SECRET = "OKFFS_CLOUD_TOKEN";
 export const BOARD_SETUP_URL = "https://github.com/neturely/okffs#the-projects-board-from-the-cloud";
 
+/** Add what the saved token needs when GitHub refused it for a missing permission, which its own message doesn't name. */
+export function explainBoardRefusal(why: string): string {
+  if (!/not accessible by personal access token/i.test(why)) return why;
+  return (
+    `${why} The saved board token is missing a permission. Edit it at https://github.com/settings/personal-access-tokens so that it covers this repo and has ` +
+    `Issues: Read-only, Pull requests: Read-only and Projects: Read and write. The saved secret stays the same.`
+  );
+}
+
 export type BoardRequest =
   | { op: "list"; project: string }
   | { op: "set"; project: string; number: number; add: boolean; fields: Record<string, string> };

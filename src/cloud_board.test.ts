@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
+import { explainBoardRefusal, newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
 import { allowedBoards, cloudWorkflow } from "./cloud_workflow.js";
 
 // The board job's own script, run for real against a stand-in GitHub.
@@ -149,4 +149,20 @@ bash("a missing or expired token is explained", () => {
   assert.equal(noToken.answer, null);
   assert.match(noToken.out, /::notice title=okffs::No board token is saved.*setup-url/);
   assert.match(run(set(), { graphqlStatus: 401 }).out, /may have expired/);
+});
+
+test("a token without the right permission is told which ones it needs", () => {
+  const refused = "GitHub refused the board request: Resource not accessible by personal access token Run: https://run";
+  const why = explainBoardRefusal(refused);
+  assert.ok(why.startsWith(refused));
+  for (const needed of ["Issues: Read-only", "Pull requests: Read-only", "Projects: Read and write"]) assert.ok(why.includes(needed));
+  assert.equal(explainBoardRefusal("The board was not found."), "The board was not found.");
+});
+
+test("the README's token link asks for the permissions the board job needs", () => {
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const link = new URL(readme.match(/https:\/\/github\.com\/settings\/personal-access-tokens\/new\?name=okffs-cloud[^)]*/)![0]);
+  assert.equal(link.searchParams.get("organization_projects"), "write");
+  assert.equal(link.searchParams.get("issues"), "read");
+  assert.equal(link.searchParams.get("pull_requests"), "read");
 });

@@ -20,7 +20,7 @@ import {
   type RestReview,
   type RestReviewComment,
 } from "./cloud.js";
-import { newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
+import { explainBoardRefusal, newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
 import { CLOUD_WORKFLOW_FILE, keptBranches, runStep, withoutCloudSteps, type CloudStep, type CloudStepResult } from "./cloud_workflow.js";
 
 const BASE = "https://api.github.com";
@@ -458,7 +458,7 @@ export async function runBoardRequest<T>(board: BoardRequest): Promise<T> {
   const { publicKey, privateKey } = newAnswerKey();
   const name = board.op === "set" ? `#${board.number}` : "open issues";
   const result = await runCloudStep({ step: "board", name, request: board, key: publicKey });
-  if (!result.ok) throw new CloudUnavailableError(result.why);
+  if (!result.ok) throw new CloudUnavailableError(explainBoardRefusal(result.why));
   const job = await cloudJobId(result.runId);
   const answer = job === null ? null : readAnswer<T>(await getActionsJobLog(job), privateKey);
   const note = answer === null && job !== null ? await cloudJobNote(job).catch(() => null) : null;
