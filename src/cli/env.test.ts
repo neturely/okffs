@@ -81,3 +81,11 @@ test("serializeEnv regeneration is idempotent — the file must not grow on re-r
     assert.equal(second, first);
   });
 });
+
+test("the committed cloud file never talks about a token to fill in", () => {
+  const out = serializeEnv({ GITHUB_OWNER: { state: "set", value: "o" } }, "", "", "0.16.0", true);
+  assert.match(out, /okffs setup --cloud/);
+  assert.match(out, /never put a token here/);
+  assert.doesNotMatch(out, /GITHUB_TOKEN/);
+  assert.match(out, /GITHUB_OWNER=o/);
+});
