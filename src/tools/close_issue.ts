@@ -10,11 +10,12 @@ import {
   getDefaultBranch,
   closePullRequest,
   deleteBranch,
+  deleteBranchInCloud,
   owner,
   repo,
 } from "../github.js";
 import { config } from "../config.js";
-import { branchNotDeletedNote, localFallback } from "../cloud.js";
+import { isCloudSession, localFallback } from "../cloud.js";
 
 export const name = "close_issue";
 
@@ -47,15 +48,14 @@ export async function handler(input: z.infer<typeof inputSchema>) {
         const commits = await getBranchCommits(branchName, base);
         if (isUntouchedBranch(commits)) {
           await closePullRequest(pr.number);
-          const why = await deleteBranch(branchName);
-          const deleted = why === null;
-          if (why !== null) branchNote = ` ${branchNotDeletedNote(owner!, repo!, branchName, why)}`;
+          const kept = isCloudSession() ? await deleteBranchInCloud(branchName) : await deleteBranch(branchName);
+          if (kept) branchNote = ` ${kept}`;
           await addIssueComment(
             input.issue_number,
-            `Issue closed with no work on \`${branchName}\` — closed the empty draft PR #${pr.number}${deleted ? " and deleted the branch." : `.${branchNote}`}`
+            `Issue closed with no work on \`${branchName}\` — closed the empty draft PR #${pr.number}${kept === null ? " and deleted the branch." : `.${branchNote}`}`
           );
           // For the agent, so in the tool result and not in the comment.
-          if (why !== null) branchNote += `\n${localFallback("delete_branch", { branch_name: branchName, confirmed: true })}`;
+          if (kept) branchNote += `\n${localFallback("delete_branch", { branch_name: branchName, confirmed: true })}`;
           cleanedUp = true;
         }
       }

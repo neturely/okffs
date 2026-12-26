@@ -61,10 +61,17 @@ const checkLock = async () => {
   if (!locked) stop("The okffs-cloud environment must allow the " + env.DEFAULT_BRANCH + " branch only, so that no other branch can read the board token. Set it up: " + env.SETUP_URL);
 };
 
+// Anyone with write access can start this job, so it serves only the boards named in this file.
+const checkBoard = (project) => {
+  if ((env.BOARDS || "").split(" ").filter(Boolean).includes(project)) return;
+  stop("okffs's cloud workflow isn't set up for this board. Set OKFFS_PROJECT_ID in .okffs-cloud, run okffs's setup --cloud again and merge the changed files: " + env.SETUP_URL);
+};
+
 const list = async (request) => {
   const [owner, repo] = env.GITHUB_REPOSITORY.split("/");
   const item = "nodes{ project{ id } status:fieldValueByName(name:\\"Status\\"){ ...v } priority:fieldValueByName(name:\\"Priority\\"){ ...v } effort:fieldValueByName(name:\\"Effort\\"){ ...v } } pageInfo{ hasNextPage }";
   const data = await graphql("fragment v on ProjectV2ItemFieldSingleSelectValue{ name } query($owner:String!,$repo:String!){ repository(owner:$owner,name:$repo){ issues(first:100,states:OPEN,orderBy:{field:CREATED_AT,direction:DESC}){ nodes{ number projectItems(first:10){ " + item + " } } } } }", { owner, repo });
+  for (const issue of data.repository.issues.nodes) issue.projectItems.nodes = issue.projectItems.nodes.filter((n) => n.project.id === request.project);
   return data.repository.issues.nodes;
 };
 
@@ -106,8 +113,9 @@ const answer = (value) => {
 
 (async () => {
   if (!env.BOARD_TOKEN) stop("No board token is saved in this repo yet. Set it up: " + env.SETUP_URL);
-  await checkLock();
   const request = JSON.parse(env.REQUEST);
+  checkBoard(request.project);
+  await checkLock();
   if (request.op === "list") answer(await list(request));
   else if (request.op === "set") answer(await set(request));
   else stop("Unknown board request.");

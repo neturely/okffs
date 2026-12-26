@@ -10,7 +10,7 @@ import { allKeys } from "../cli/manifest.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "../cli/env.js";
 import { isCloudSession } from "../cloud.js";
 import { CLOUD_SETTINGS_FILE, NEVER_COMMIT } from "../cli/cloud_files.js";
-import { packageVersion } from "../package_spec.js";
+import { packageSpec, packageVersion } from "../package_spec.js";
 
 export const name = "configure";
 
@@ -90,11 +90,13 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   const fileName = cloud ? CLOUD_SETTINGS_FILE : ".env";
   const envPath = app ? join(process.cwd(), app, fileName) : join(process.cwd(), fileName);
   const parsed = parseEnv(envPath);
+  const removed = cloud ? [...NEVER_COMMIT].filter((key) => parsed.values[key]) : [];
 
   // Seed from the existing file so untouched vars are preserved, then apply the
   // caller's changes on top.
   const collected: Collected = {};
   for (const key of parsed.known) {
+    if (cloud && NEVER_COMMIT.has(key)) continue; // someone added it by hand
     const val = parsed.values[key];
     collected[key] = val !== undefined && val !== "" ? { state: "set", value: val } : { state: "declined", value: "" };
   }
@@ -142,6 +144,8 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     setLines.length ? `Set ${setLines.length} variable(s):` : "",
     ...setLines,
     declinedLine,
+    removed.length ? `⚠ Removed ${removed.join(", ")} from ${fileName}. If that file was ever committed, the value is still in the git history: revoke the token on GitHub now.` : "",
+    cloud && set.OKFFS_PROJECT_ID ? `The board changed, so also run \`npx -y ${packageSpec()} setup --cloud\`: okffs's workflow only serves the board named in it.` : "",
     gitignoreNote,
     app ? `This is ${app}/${fileName} — it inherits the root ${fileName}; run okffs from inside ${app}/ to act as that app.` : "",
     "",

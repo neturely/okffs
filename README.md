@@ -199,11 +199,12 @@ Claude's cloud can't reach the board, and GitHub's built-in workflow token has n
 2. In your repo, open **Settings → Environments → New environment** and name it `okffs-cloud`.
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add your default branch only. This keeps a workflow on any other branch from reading the token.
 4. Under **Environment secrets**, add a secret named `OKFFS_CLOUD_TOKEN` and paste the token there.
+5. Check that your board is in the workflow: `okffs-cloud.yml` has a `BOARDS` line with your `OKFFS_PROJECT_ID`. If it's empty, set `OKFFS_PROJECT_ID` in `.env` or `.okffs-cloud`, run the setup command again and merge the changed files.
 
 Things to know:
 
 - **Protect your default branch.** Anyone who can push to it directly could change the workflow and read the token.
-- The token can change every Projects board you can edit in that organization, not only this one. GitHub can't limit it to one board.
+- The token can change every Projects board you can edit in that organization, not only this one, because GitHub can't limit it to one board. okffs's workflow uses it only for the boards on its `BOARDS` line, so other people with write access to the repo can start the workflow, but only for this repo's issues on those boards.
 - In a public repo, okffs refuses to use the token until step 3 is done. The run's log shows the issue number and the column or priority you asked for, but what okffs reads from the board is encrypted.
 - Private repos on GitHub's Free plan can't have environment secrets. There you can save `OKFFS_CLOUD_TOKEN` as a normal repository secret, but any workflow in the repo can then read it.
 - A board owned by a personal account needs a [classic token](https://github.com/settings/tokens/new?scopes=project&description=okffs-cloud) with the `project` scope, because fine-grained tokens can't reach those boards.

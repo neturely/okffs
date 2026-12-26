@@ -9,7 +9,7 @@ import { CLOUD_WORKFLOW_MISSING, cloudWorkflow, keptBranches, runStep, stepInput
 // ── The workflow's own script, run for real against a stand-in `gh` ─────────
 
 const script = (() => {
-  const body = cloudWorkflow(keptBranches("develop", "main", "stable")).split("        run: |\n")[1].split("\n\n  board:")[0];
+  const body = cloudWorkflow(keptBranches("develop", "main", "stable"), []).split("        run: |\n")[1].split("\n\n  board:")[0];
   return body.split("\n").map((l) => l.slice(10)).join("\n");
 })();
 

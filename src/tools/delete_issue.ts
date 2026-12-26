@@ -26,21 +26,25 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     };
   }
 
-  // A cloud session may refuse the deletion (#373), so there try it before
-  // writing it down. Elsewhere the comment still goes first.
-  const note = branchName && isCloudSession() ? await deleteBranchInCloud(branchName) : null;
+  // The comment always goes first. A cloud session may still refuse the deletion
+  // (#373), so there it says what okffs is doing, not that it is done.
+  const cloud = isCloudSession();
+  if (branchName) {
+    await addIssueComment(
+      input.issue_number,
+      cloud ? `Closing this issue and deleting branch \`${branchName}\` via okffs.` : `Issue closed and branch \`${branchName}\` deleted via okffs.`
+    );
+  }
+  const note = branchName && cloud ? await deleteBranchInCloud(branchName) : null;
   if (note) {
-    await addIssueComment(input.issue_number, `Issue closed via okffs. ${note}`);
+    await addIssueComment(input.issue_number, note);
     await closeIssue(input.issue_number);
     const fallback = localFallback("delete_issue", { issue_number: input.issue_number, confirmed: true });
     return { content: [{ type: "text" as const, text: `Issue #${input.issue_number} closed.\n⚠️ ${note}\n${fallback}` }] };
   }
 
-  if (branchName) {
-    await addIssueComment(input.issue_number, `Issue closed and branch \`${branchName}\` deleted via okffs.`);
-  }
   await closeIssue(input.issue_number);
-  if (branchName && !isCloudSession()) {
+  if (branchName && !cloud) {
     await deleteBranch(branchName);
   }
 

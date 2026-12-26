@@ -24,8 +24,13 @@ export function keptBranches(...configured: Array<string | null | undefined>): s
   return [...new Set([...ALWAYS_KEPT, ...configured.filter((b): b is string => Boolean(b) && SAFE_NAME.test(b!))])];
 }
 
+/** The boards the workflow serves: those in the repo's (and its apps') settings. */
+export function allowedBoards(...configured: Array<string | null | undefined>): string[] {
+  return [...new Set(configured.filter((b): b is string => Boolean(b) && /^[A-Za-z0-9_=-]+$/.test(b!)))];
+}
+
 /** The workflow file `okffs setup --cloud` writes. */
-export function cloudWorkflow(kept: string[]): string {
+export function cloudWorkflow(kept: string[], boards: string[]): string {
   return `# Written by \`okffs setup --cloud\` (beta). Running that command again replaces this file.
 #
 # What it does: Claude cloud sessions can't create tags or releases, or delete
@@ -146,6 +151,8 @@ jobs:
           READ_TOKEN: \${{ github.token }}
           PRIVATE: \${{ github.event.repository.private }}
           DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}
+          # The only boards this job reads or changes (OKFFS_PROJECT_ID).
+          BOARDS: "${boards.join(" ")}"
           REQUEST: \${{ inputs.request }}
           KEY: \${{ inputs.key }}
           SETUP_URL: ${BOARD_SETUP_URL}
