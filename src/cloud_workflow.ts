@@ -79,7 +79,7 @@ jobs:
           PRERELEASE: \${{ inputs.prerelease }}
         run: |
           stop() { echo "::error title=okffs::$1"; exit 1; }
-          github_said() { stop "GitHub answered: $(tr '\\r\\n' '  ' <<< "$1" | cut -c1-300)"; }
+          github_said() { stop "GitHub answered: $(tr '\\r\\n' '  ' <<< "$1" | sed 's/ *$//' | cut -c1-300)."; }
           api="repos/$GITHUB_REPOSITORY"
 
           [[ "$NAME" =~ ^[A-Za-z0-9._/-]+$ && "$NAME" != *..* ]] || stop "The name has characters this workflow doesn't accept."
@@ -95,17 +95,17 @@ jobs:
                 exit 0
               fi
               [[ "$protected" == false ]] || stop "$NAME is a protected branch, so it is never deleted."
-              out=$(gh api -X DELETE "$api/git/refs/heads/$NAME" 2>&1) || github_said "$out"
+              out=$(gh api -X DELETE "$api/git/refs/heads/$NAME" 2>&1 >/dev/null) || github_said "$out"
               ;;
             create-tag)
               [[ "$NAME" =~ ^(v|[a-z0-9-]+-)[0-9]+\\.[0-9]+\\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || stop "$NAME is not a release tag."
               [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || stop "The commit to tag is missing or not a full commit id."
-              out=$(gh api "$api/git/refs" -f ref="refs/tags/$NAME" -f sha="$SHA" 2>&1) || github_said "$out"
+              out=$(gh api "$api/git/refs" -f ref="refs/tags/$NAME" -f sha="$SHA" 2>&1 >/dev/null) || github_said "$out"
               ;;
             create-release)
               out=$(gh api "$api/git/ref/tags/$NAME" 2>&1) || stop "The tag $NAME doesn't exist, so it can't be released."
               latest=true; [[ "$PRERELEASE" != true ]] || latest=false
-              out=$(gh api "$api/releases" -f tag_name="$NAME" -f name="\${TITLE:-$NAME}" -f body="$NOTES" -F prerelease="$PRERELEASE" -f make_latest="$latest" 2>&1) || github_said "$out"
+              out=$(gh api "$api/releases" -f tag_name="$NAME" -f name="\${TITLE:-$NAME}" -f body="$NOTES" -F prerelease="$PRERELEASE" -f make_latest="$latest" 2>&1 >/dev/null) || github_said "$out"
               ;;
             *) stop "Unknown step." ;;
           esac

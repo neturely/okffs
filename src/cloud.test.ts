@@ -23,11 +23,13 @@ import { unresolvedThreadCount } from "./pr_gates.js";
 const GRAPHQL = new Error('GitHub GraphQL error 403: {"message":"GitHub GraphQL is not available from Claude Code sessions; use the REST API"}');
 const ORG = new Error('GitHub API error 403: {"message":"This GitHub API path is not available: sessions are bound to their configured repositories."}');
 const WRITE = new Error('GitHub API error 403: {"message":"Write access to this GitHub API path is not permitted through this proxy."}');
+const RELEASE = new Error('GitHub API error 403: {"message":"Creating, editing, or deleting releases is not permitted for this session type."}');
 
 test("only the cloud proxy's own refusals are recognised", () => {
   assert.equal(isCloudGraphqlRefusal(GRAPHQL), true);
   assert.equal(isCloudPathRefusal(ORG), true);
   assert.equal(isCloudPathRefusal(WRITE), true);
+  assert.equal(isCloudPathRefusal(RELEASE), true);
 });
 
 test("ordinary GitHub errors on a local machine never trigger a cloud route", () => {

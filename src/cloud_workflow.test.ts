@@ -18,7 +18,7 @@ function run(env: Record<string, string>, answers: Array<[match: string, out: st
   const dir = mkdtempSync(join(tmpdir(), "okffs-wf-"));
   const log = join(dir, "calls");
   writeFileSync(log, "");
-  const cases = answers.map(([m, out, code]) => `  *'${m}'*) echo '${out}'; exit ${code};;`).join("\n");
+  const cases = answers.map(([m, out, code]) => `  *'${m}'*) echo '${out}'${code ? " >&2" : ""}; exit ${code};;`).join("\n");
   writeFileSync(join(dir, "gh"), `#!/bin/bash\necho "$*" >> '${log}'\ncase "$*" in\n${cases}\n  *) exit 0;;\nesac\n`);
   chmodSync(join(dir, "gh"), 0o755);
   let out: string;
@@ -75,7 +75,7 @@ bash("the workflow only creates release tags on a full commit id", () => {
   for (const NAME of ["latest", "1.2.0", "v1.2"]) assert.equal(run({ STEP: "create-tag", NAME, SHA }).ok, false, NAME);
   assert.equal(run({ STEP: "create-tag", NAME: "v1.2.0", SHA: "abc" }).ok, false);
   const r = run({ STEP: "create-tag", NAME: "v1.2.0", SHA }, [["git/refs", "gh: Reference already exists (HTTP 422)", 1]]);
-  assert.match(r.out, /::error title=okffs::GitHub answered: gh: Reference already exists/);
+  assert.match(r.out, /::error title=okffs::GitHub answered: gh: Reference already exists \(HTTP 422\)\.$/m);
 });
 
 bash("a release needs its tag, and a pre-release is never marked latest", () => {

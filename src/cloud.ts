@@ -26,9 +26,9 @@ export function isCloudGraphqlRefusal(err: unknown): boolean {
   return /^GitHub GraphQL error 403:.*GitHub GraphQL is not available from Claude Code sessions/s.test(errorText(err));
 }
 
-/** The proxy's refusal of a REST path (org-level paths, git refs/tags writes, …). */
+/** The proxy's refusal of a REST path (org-level paths, git refs/tags writes, releases, …). */
 export function isCloudPathRefusal(err: unknown): boolean {
-  return /^GitHub API error 403:.*(not permitted through this proxy|sessions are bound to their configured repositories)/s.test(errorText(err));
+  return /^GitHub API error 403:.*(not permitted through this proxy|not permitted for this session type|sessions are bound to their configured repositories)/s.test(errorText(err));
 }
 
 /** Thrown when an action has no cloud route at all. */
