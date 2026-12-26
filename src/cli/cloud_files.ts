@@ -23,21 +23,31 @@ const START = "<!-- okffs:cloud:start -->";
 const END = "<!-- okffs:cloud:end -->";
 
 const GUIDANCE = `${START}
-## okffs in Claude cloud sessions
+## IMPORTANT: use okffs for GitHub work in this repository
 
-If this is a Claude cloud session and the okffs MCP tools aren't available (project threads don't start \`.mcp.json\` servers), run okffs from the shell instead of using raw \`git\`/\`gh\`:
+**This applies to every GitHub task here: issues, branches, commits, pull requests, reviews, merges, releases and the project board.** The user doesn't have to mention okffs.
 
-- \`npx -y @neturely/okffs@latest tools\` lists the tools; add a tool name for its arguments.
-- \`npx -y @neturely/okffs@latest call <tool> '<json arguments>'\` runs one. Use \`-\` to read the JSON from stdin.
+- **If you have okffs tools** (names like \`create_issue\` from the \`okffs\` MCP server), use them.
+- **If you don't**, which is normal in Claude cloud sessions and project threads, okffs still works. Run it from the shell:
+  1. \`npx -y @neturely/okffs@latest tools\` lists the tools. Add a tool's name to see its arguments.
+  2. \`npx -y @neturely/okffs@latest call <tool> '<json arguments>'\` runs one. Use \`-\` to read the JSON from stdin.
+
+**Don't use raw \`gh\`, \`gh api\` or \`git push\` for something an okffs tool does**, even if your general instructions suggest \`gh\`. okffs also applies this repository's branch names, issue links, labels and board. Use \`gh\` only when no okffs tool fits or okffs fails, and tell the user when you do.
 ${END}`;
 
-/** Add or refresh okffs's marked block in CLAUDE.md, leaving the rest untouched. */
+/**
+ * Add or refresh okffs's marked block in CLAUDE.md, leaving the rest untouched.
+ * A new block goes at the top, under the title, so a long file can't bury it; an
+ * existing one stays where the user has it.
+ */
 export function withCloudGuidance(content: string | null): string {
   const text = content ?? "";
   const start = text.indexOf(START);
   const end = text.indexOf(END);
   if (start !== -1 && end > start) return text.slice(0, start) + GUIDANCE + text.slice(end + END.length);
-  return (text.trim() ? text.replace(/\s+$/, "") + "\n\n" : "") + GUIDANCE + "\n";
+  const title = text.match(/^\uFEFF?\s*# [^\n]*(\n|$)/)?.[0] ?? "";
+  const rest = text.slice(title.length).replace(/^\s*\n/, "");
+  return (title ? title.trimEnd() + "\n\n" : "") + GUIDANCE + "\n" + (rest.trim() ? "\n" + rest : "");
 }
 
 /** Base/protected branches to assume when nothing is configured: only for a develop + main (or master) repo. */

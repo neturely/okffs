@@ -15,11 +15,21 @@ test("addToMcpJson keeps other servers, and leaves an existing okffs entry alone
   assert.throws(() => addToMcpJson("{nope"));
 });
 
-test("withCloudGuidance appends once and preserves the user's text", () => {
+test("withCloudGuidance goes under the title once and preserves the user's text", () => {
   const once = withCloudGuidance("# Mine\n\ntext\n");
-  assert.ok(once.startsWith("# Mine\n\ntext\n\n<!-- okffs:cloud:start -->"));
+  assert.ok(once.startsWith("# Mine\n\n<!-- okffs:cloud:start -->\n## IMPORTANT"));
+  assert.ok(once.endsWith("<!-- okffs:cloud:end -->\n\ntext\n"));
   assert.equal(withCloudGuidance(once), once);
-  assert.equal(withCloudGuidance(once + "\nafter\n"), once + "\nafter\n");
+  // Refreshing leaves the block where the user moved it.
+  const moved = "# Mine\n\ntext\n\n<!-- okffs:cloud:start -->\nold\n<!-- okffs:cloud:end -->\n\nafter\n";
+  assert.ok(withCloudGuidance(moved).startsWith("# Mine\n\ntext\n\n<!-- okffs:cloud:start -->\n## IMPORTANT"));
+  assert.ok(withCloudGuidance(moved).endsWith("\n\nafter\n"));
+});
+
+test("withCloudGuidance handles a file with no title, or no file", () => {
+  assert.ok(withCloudGuidance("## Rules\n\n- one\n").startsWith("<!-- okffs:cloud:start -->"));
+  assert.ok(withCloudGuidance("## Rules\n\n- one\n").endsWith("-->\n\n## Rules\n\n- one\n"));
+  assert.ok(withCloudGuidance(null).endsWith("<!-- okffs:cloud:end -->\n"));
 });
 
 test("branch defaults apply only to a develop + main/master repo", () => {

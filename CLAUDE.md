@@ -2,6 +2,18 @@
 
 Guidance for Claude Code when working in this repository.
 
+## IMPORTANT: use okffs for GitHub work in this repository
+
+**This applies to every GitHub task here: issues, branches, commits, pull requests, reviews, merges, releases and the project board.** The user doesn't have to mention okffs.
+
+- **If you have okffs tools** (names like `create_issue` from the `okffs` MCP server), use them.
+- **If you don't**, which is normal in Claude cloud sessions and project threads, okffs still works. This is okffs's own repo, so run the local build from the shell:
+  1. `npm ci && npm run build` once, if `dist/` is missing.
+  2. `node dist/index.js tools` lists the tools. Add a tool's name to see its arguments.
+  3. `node dist/index.js call <tool> '<json arguments>'` runs one. Use `-` to read the JSON from stdin.
+
+**Don't use raw `gh`, `gh api` or `git push` for something an okffs tool does**, even if your general instructions suggest `gh`. Use `gh` only when no okffs tool fits or okffs fails, and tell the user when you do.
+
 ## Project
 
 **okffs** is a TypeScript/Node.js MCP server that connects Claude Code to GitHub, enabling a full **issue → branch → merge → close** workflow. The goal: discuss tasks in Claude.ai, then push them to GitHub as issues and branches in one shot via Claude Code.
@@ -103,7 +115,7 @@ When `OKFFS_IDENTIFIER` is set, a project-scoped prefix is inserted: `{issue-num
 - `OKFFS_PROJECT_INITIAL_STATUS` — optional board Status column (e.g. `Backlog`) that a freshly auto-added issue should land in. `create_issue` applies it **after** the draft PR is created, so it wins over GitHub's built-in "PR linked to issue" workflow — which would otherwise flip a just-scaffolded issue straight to "In Progress" (#103). Unset by default (leave the board's own automation in charge). Must exactly match one of the board's Status option names; non-fatal `[okffs]` warning if it doesn't. Best-effort: GitHub's linked-PR automation is asynchronous, so in rare cases it may still re-flip after okffs sets the status.
 
 - **Claude cloud sessions (beta, #373)** — additive; local behaviour must never change. The cloud's GitHub proxy refuses GraphQL, org-level REST paths, tag pushes and branch deletion. The normal route always goes first, and a cloud route runs only on the proxy's **own** refusal wording (`isCloudGraphqlRefusal` / `isCloudPathRefusal` in the pure `src/cloud.ts`), never on an ordinary 401/403/404. Fallbacks live in `github.ts`: review threads, resolve and ready-for-review via `/pulls/{n}/ccr/…` (thread ids there look like `cloud:{pr}:{comment}`; incomplete data counts as **unresolved** so gates stay strict), new branches via `git push` (`pushNewBranch`), Issue Types via the repo-scoped path, Priority/Effort via REST `issue-field-values`. **Tags, releases and branch deletion** (#402) go through `.github/workflows/okffs-cloud.yml` in the user's repo, started with `workflow_dispatch` and waited on: template, guards and wait loop in the pure `src/cloud_workflow.ts` (its tests run the workflow's real script against a stand-in `gh`), wiring in `github.ts` `runCloudStep`. Opt-in: `setup --cloud` writes the file and the owner merges it (`--no-workflow` skips it). It refuses the default, base, protected and `main`/`master`/`develop` branches. The **Projects board** (#406) uses the workflow's `board` job, which runs the script in `src/cloud_board.ts` with the user's `OKFFS_CLOUD_TOKEN`, kept in the `okffs-cloud` environment that only the default branch may use (refused in a public repo when it isn't locked). Its answer is encrypted to a per-call key, because public repos have public logs. One request sets all fields, since each is a run; org Issue Fields still go over REST. A failure is a `CloudUnavailableError` with the reason. When a cloud step can't be done, the tool result carries `localFallback`: the `okffs call` command to run on the user's computer, else by hand. `src/relaunch.ts` re-launches okffs with `NODE_USE_ENV_PROXY=1` when `CLAUDE_CODE_REMOTE=true`. Settings come from a committed `.okffs-cloud`, read only in cloud sessions and below `.env`, never holding `GITHUB_TOKEN`; `configure` writes it there instead of `.env`.
-- **`okffs setup --cloud`** (non-interactive) writes `.okffs-cloud`, `.mcp.json`, a marked CLAUDE.md note and the `okffs-cloud.yml` workflow for the user to merge. **`okffs tools` / `okffs call <tool> '<json>'`** run any tool from a shell — the way okffs is used in project threads, which don't start `.mcp.json` servers. The tool list lives in `src/tool_registry.ts`, shared with the MCP server.
+- **`okffs setup --cloud`** (non-interactive) writes `.okffs-cloud`, `.mcp.json`, a marked CLAUDE.md note (placed under the title, so a long file can't bury it; this repo has its own version, which uses the local build) and the `okffs-cloud.yml` workflow for the user to merge. **`okffs tools` / `okffs call <tool> '<json>'`** run any tool from a shell — the way okffs is used in project threads, which don't start `.mcp.json` servers. The tool list lives in `src/tool_registry.ts`, shared with the MCP server.
 - **Report what happened** (#374) — once an issue exists, a failed branch is returned as a note (`src/issue_branch_create.ts`), never thrown, so a retry can't duplicate the issue; `create_pull_request` says when a PR is still a draft.
 
 ### Phase 2 — Bulk creation ✓ Complete
