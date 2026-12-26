@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  branchNotDeletedNote,
   BOARD_UNAVAILABLE,
   CloudUnavailableError,
   asBoardError,
@@ -114,4 +115,12 @@ test("issue field ids and values are read off REST issues", () => {
 
 test("newReleaseUrl pre-fills the tag and target", () => {
   assert.equal(newReleaseUrl("o", "r", "v1.2.0", "abc"), "https://github.com/o/r/releases/new?tag=v1.2.0&title=v1.2.0&target=abc");
+});
+
+test("branchNotDeletedNote names the PRs it closed, and only then", () => {
+  const url = "https://github.com/o/r/branches/all?query=7-x";
+  const rest = `Branch \`7-x\` was not deleted, because Claude cloud sessions can't delete branches. Delete it here: ${url}`;
+  assert.equal(branchNotDeletedNote("o", "r", "7-x"), rest);
+  assert.equal(branchNotDeletedNote("o", "r", "7-x", [8]), `Closed its open PR #8. ${rest}`);
+  assert.equal(branchNotDeletedNote("o", "r", "7-x", [8, 9]), `Closed its open PRs #8, #9. ${rest}`);
 });

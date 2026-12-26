@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addIssueComment, deleteBranch, closeIssue, owner, repo } from "../github.js";
+import { addIssueComment, deleteBranch, closeIssue, closeOpenPullRequestsForBranch, owner, repo } from "../github.js";
 import { branchNotDeletedNote, isCloudSession } from "../cloud.js";
 
 export const name = "delete_branch";
@@ -27,7 +27,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   // A cloud session may refuse the deletion (#373), so there try it before
   // writing it down. Elsewhere the comment still goes first.
   if (isCloudSession() && !(await deleteBranch(input.branch_name))) {
-    const note = branchNotDeletedNote(owner!, repo!, input.branch_name);
+    const note = branchNotDeletedNote(owner!, repo!, input.branch_name, await closeOpenPullRequestsForBranch(input.branch_name));
     await addIssueComment(issueNumber, `Issue closed via okffs. ${note}`);
     await closeIssue(issueNumber);
     return { content: [{ type: "text" as const, text: `Issue #${issueNumber} closed.\n⚠️ ${note}` }] };

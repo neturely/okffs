@@ -185,8 +185,9 @@ export function branchesUrl(owner: string, repo: string, branch: string): string
   return `https://github.com/${owner}/${repo}/branches/all?query=${encodeURIComponent(branch)}`;
 }
 
-export function branchNotDeletedNote(owner: string, repo: string, branch: string): string {
-  return `Branch \`${branch}\` was not deleted, because Claude cloud sessions can't delete branches. Delete it here: ${branchesUrl(owner, repo, branch)}`;
+export function branchNotDeletedNote(owner: string, repo: string, branch: string, closedPrs: number[] = []): string {
+  const closed = closedPrs.length ? `Closed its open PR${closedPrs.length > 1 ? "s" : ""} ${closedPrs.map((n) => `#${n}`).join(", ")}. ` : "";
+  return `${closed}Branch \`${branch}\` was not deleted, because Claude cloud sessions can't delete branches. Delete it here: ${branchesUrl(owner, repo, branch)}`;
 }
 
 export function newReleaseUrl(owner: string, repo: string, tag: string, target?: string): string {

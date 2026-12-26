@@ -645,6 +645,16 @@ export async function closePullRequest(prNumber: number): Promise<void> {
   });
 }
 
+// Deleting a branch makes GitHub close its open PRs. When a cloud session can't
+// delete the branch (#373), this closes them instead. Returns the PR numbers.
+export async function closeOpenPullRequestsForBranch(branch: string): Promise<number[]> {
+  const prs = await request<Array<{ number: number }>>(
+    `/repos/${owner}/${repo}/pulls?head=${owner}:${encodeURIComponent(branch)}&state=open&per_page=100`
+  );
+  for (const pr of prs) await closePullRequest(pr.number);
+  return prs.map((pr) => pr.number);
+}
+
 // Mark a draft PR ready for review. The REST update endpoint cannot change the
 // draft flag, so this uses the GraphQL markPullRequestReadyForReview mutation.
 export async function markPullRequestReady(nodeId: string, prNumber: number): Promise<void> {
