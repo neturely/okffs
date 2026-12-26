@@ -12,6 +12,7 @@ import {
   isCloudGraphqlRefusal,
   isCloudPathRefusal,
   isCloudSession,
+  localFallback,
   needsProxyRelaunch,
   newReleaseUrl,
   parseCloudThreadId,
@@ -22,11 +23,13 @@ import { unresolvedThreadCount } from "./pr_gates.js";
 const GRAPHQL = new Error('GitHub GraphQL error 403: {"message":"GitHub GraphQL is not available from Claude Code sessions; use the REST API"}');
 const ORG = new Error('GitHub API error 403: {"message":"This GitHub API path is not available: sessions are bound to their configured repositories."}');
 const WRITE = new Error('GitHub API error 403: {"message":"Write access to this GitHub API path is not permitted through this proxy."}');
+const RELEASE = new Error('GitHub API error 403: {"message":"Creating, editing, or deleting releases is not permitted for this session type."}');
 
 test("only the cloud proxy's own refusals are recognised", () => {
   assert.equal(isCloudGraphqlRefusal(GRAPHQL), true);
   assert.equal(isCloudPathRefusal(ORG), true);
   assert.equal(isCloudPathRefusal(WRITE), true);
+  assert.equal(isCloudPathRefusal(RELEASE), true);
 });
 
 test("ordinary GitHub errors on a local machine never trigger a cloud route", () => {
@@ -117,10 +120,14 @@ test("newReleaseUrl pre-fills the tag and target", () => {
   assert.equal(newReleaseUrl("o", "r", "v1.2.0", "abc"), "https://github.com/o/r/releases/new?tag=v1.2.0&title=v1.2.0&target=abc");
 });
 
-test("branchNotDeletedNote names the PRs it closed, and only then", () => {
-  const url = "https://github.com/o/r/branches/all?query=7-x";
-  const rest = `Branch \`7-x\` was not deleted, because Claude cloud sessions can't delete branches. Delete it here: ${url}`;
-  assert.equal(branchNotDeletedNote("o", "r", "7-x"), rest);
-  assert.equal(branchNotDeletedNote("o", "r", "7-x", [8]), `Closed its open PR #8. ${rest}`);
-  assert.equal(branchNotDeletedNote("o", "r", "7-x", [8, 9]), `Closed its open PRs #8, #9. ${rest}`);
+test("branchNotDeletedNote gives the reason and names the PRs it closed, and only then", () => {
+  const rest = "Branch `7-x` was not deleted. Why. To delete it by hand: https://github.com/o/r/branches/all?query=7-x";
+  assert.equal(branchNotDeletedNote("o", "r", "7-x", "Why."), rest);
+  assert.equal(branchNotDeletedNote("o", "r", "7-x", "Why.", [8]), `Closed its open PR #8. ${rest}`);
+  assert.equal(branchNotDeletedNote("o", "r", "7-x", "Why.", [8, 9]), `Closed its open PRs #8, #9. ${rest}`);
+});
+
+test("localFallback gives a command that survives a quote in its arguments", () => {
+  assert.ok(localFallback("delete_branch", { branch_name: "7-x", confirmed: true }).endsWith(`call delete_branch '{"branch_name":"7-x","confirmed":true}'`));
+  assert.ok(localFallback("t", { a: "it's" }).endsWith(`call t '{"a":"it'\\''s"}'`));
 });

@@ -26,6 +26,7 @@ import { probeAppVersions } from "../app_versions.js";
 import { extractChangelogSection, releaseTitle, isPrereleaseVersion, releaseNotes } from "../release_notes.js";
 import { summarizeReleases, renderReleaseSection, renderReleaseNote } from "../release_summary.js";
 import { config } from "../config.js";
+import { isCloudSession, localFallback } from "../cloud.js";
 import { addIssueToProject, getProjectMetadata, setProjectFieldValue } from "../projects.js";
 import { summarizeReviewThreads, renderReviewGateWarning } from "../review_gate.js";
 import {
@@ -395,7 +396,15 @@ async function tagMergedPromotion(head: string, base: string): Promise<string | 
         releaseLines.push(`⚠️ Could not create the GitHub Release for ${d.tag}: ${msg} — create it by hand (the tag stands).`);
       }
     }
-    return [report, ...releaseLines].filter(Boolean).join("\n") || null;
+    const cloudLines: string[] = [];
+    if (isCloudSession()) {
+      const tagged = decisions.some((d) => d.action === "tag" && !failures.some((f) => f.tag === d.tag));
+      if (tagged) cloudLines.push("ℹ️ GitHub doesn't start other workflows for a tag made from a cloud session. If this repo publishes when a tag is pushed, start that workflow by hand.");
+      if (failures.length || releaseLines.some((l) => l.startsWith("⚠️"))) {
+        cloudLines.push(localFallback("promote_branch", { head, base }, "with OKFFS_TAG_RELEASE=true set there"));
+      }
+    }
+    return [report, ...releaseLines, ...cloudLines].filter(Boolean).join("\n") || null;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.warn(`[okffs] Release tagging check failed:`, msg);

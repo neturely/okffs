@@ -171,21 +171,27 @@ okffs also runs in [Claude cloud sessions](https://code.claude.com/docs/en/claud
 
 > Set up okffs for Claude cloud in this repo: run `npx -y @neturely/okffs@latest setup --cloud`, show me what changed, then open a pull request with those files.
 
-Merge that pull request and you're done. There is nothing to add to the cloud environment, and no token is needed because Claude's cloud signs in to GitHub for you. The command writes three files:
+Merge that pull request and you're done. There is nothing to add to the cloud environment, and no token is needed because Claude's cloud signs in to GitHub for you. The command writes these files:
 
 | File | What it's for |
 |---|---|
 | `.okffs-cloud` | Your okffs settings, copied from `.env` without the token. Read only in cloud sessions, so it never affects local use |
 | `.mcp.json` | Starts okffs in ordinary cloud sessions (left alone if okffs is already there) |
 | `CLAUDE.md` | A short marked note telling Claude how to run okffs in project threads, which don't start `.mcp.json` servers |
+| `.github/workflows/okffs-cloud.yml` | Lets okffs create tags and releases and delete branches from the cloud. **Read the next section before you merge it** |
 
 The files are committed, so check them before merging, especially in a public repo.
 
-**What can't work in the cloud.** Claude's cloud [blocks these for every tool](https://code.claude.com/docs/en/cloud-environments#github-proxy), so okffs tells you and gives a link where one helps:
+**Tags, releases and deleting branches.** Claude's cloud [blocks these for every tool](https://code.claude.com/docs/en/cloud-environments#github-proxy) on purpose. The `okffs-cloud.yml` workflow lets okffs ask GitHub Actions to do them instead, so merging that file is your decision to allow them. Set up okffs before this existed? Run the setup command again to get the file.
 
-- moving or adding cards on the Projects board (Priority, Effort and Issue Type still work)
-- creating tags and releases
-- deleting branches
+- It works once the file is on the repo's **default branch**. Delete the file to turn it off, or run setup with `--no-workflow` to leave it out.
+- It accepts only those three steps. It never deletes the default branch, your base or protected branches, or `main`, `master` and `develop`. okffs still asks for confirmation before deleting.
+- Each step usually takes 15 to 40 seconds. In a private repo it uses your GitHub Actions minutes.
+- GitHub doesn't start other workflows for a tag made this way. If you publish when a tag is pushed, start that workflow by hand, or publish when a release reaches `main` instead.
+
+**What can't work in the cloud yet:** moving or adding cards on the Projects board. Priority, Effort and Issue Type still work.
+
+**When a cloud step can't be done,** okffs on your own computer still can. okffs gives Claude the exact command. Claude runs it there if it can reach your computer (for example with Remote Control), and otherwise gives it to you. For this you need a copy of the repo on that computer with Node.js 20.12 or newer, and okffs signed in to GitHub there through `.env` or `gh auth login`. Board moves also need your board settings in that `.env`, and tagging needs `OKFFS_TAG_RELEASE=true`.
 
 **Running a tool from the shell** works anywhere: `npx @neturely/okffs tools` lists the tools, and `npx @neturely/okffs call get_issue '{"issue_number": 42}'` runs one.
 

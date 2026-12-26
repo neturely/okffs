@@ -26,9 +26,9 @@ export function isCloudGraphqlRefusal(err: unknown): boolean {
   return /^GitHub GraphQL error 403:.*GitHub GraphQL is not available from Claude Code sessions/s.test(errorText(err));
 }
 
-/** The proxy's refusal of a REST path (org-level paths, git refs/tags writes, …). */
+/** The proxy's refusal of a REST path (org-level paths, git refs/tags writes, releases, …). */
 export function isCloudPathRefusal(err: unknown): boolean {
-  return /^GitHub API error 403:.*(not permitted through this proxy|sessions are bound to their configured repositories)/s.test(errorText(err));
+  return /^GitHub API error 403:.*(not permitted through this proxy|not permitted for this session type|sessions are bound to their configured repositories)/s.test(errorText(err));
 }
 
 /** Thrown when an action has no cloud route at all. */
@@ -185,9 +185,22 @@ export function branchesUrl(owner: string, repo: string, branch: string): string
   return `https://github.com/${owner}/${repo}/branches/all?query=${encodeURIComponent(branch)}`;
 }
 
-export function branchNotDeletedNote(owner: string, repo: string, branch: string, closedPrs: number[] = []): string {
+export function branchNotDeletedNote(owner: string, repo: string, branch: string, why: string, closedPrs: number[] = []): string {
   const closed = closedPrs.length ? `Closed its open PR${closedPrs.length > 1 ? "s" : ""} ${closedPrs.map((n) => `#${n}`).join(", ")}. ` : "";
-  return `${closed}Branch \`${branch}\` was not deleted, because Claude cloud sessions can't delete branches. Delete it here: ${branchesUrl(owner, repo, branch)}`;
+  return `${closed}Branch \`${branch}\` was not deleted. ${why} To delete it by hand: ${branchesUrl(owner, repo, branch)}`;
+}
+
+/**
+ * What to do when a step can't be done from the cloud (#402): okffs on the
+ * user's own computer has none of the cloud's limits. For the agent, so it
+ * belongs in tool results, not in GitHub comments.
+ */
+export function localFallback(tool: string, args: Record<string, unknown>, needs = ""): string {
+  const json = JSON.stringify(args).replace(/'/g, "'\\''");
+  return (
+    `okffs on the user's own computer can do this${needs ? ` (${needs})` : ""}. If you can run commands there, for example with Remote Control, run this in the same folder of their copy of the repo; otherwise give it to them to run:\n` +
+    `npx -y @neturely/okffs@latest call ${tool} '${json}'`
+  );
 }
 
 export function newReleaseUrl(owner: string, repo: string, tag: string, target?: string): string {
@@ -199,8 +212,10 @@ export function newReleaseUrl(owner: string, repo: string, tag: string, target?:
 export function cloudNote(env: NodeJS.ProcessEnv = process.env): string {
   if (!isCloudSession(env)) return "";
   return (
-    "\n\nCLAUDE CLOUD SESSION (beta support): okffs switches to cloud-friendly GitHub routes by itself. Three things are blocked here whatever tool you use, so relay okffs's message instead of retrying or working around it: " +
-    "the Projects board (update_project_status and card placement), creating tags or releases, and deleting branches. " +
+    "\n\nCLAUDE CLOUD SESSION (beta support): okffs switches to cloud-friendly GitHub routes by itself. " +
+    "Creating tags and releases and deleting branches go through okffs's workflow in the repo, which takes up to a minute and works only once the user has merged the file from `okffs setup --cloud`. " +
+    "The Projects board (update_project_status and card placement) can't be reached. " +
+    "When okffs says a step wasn't done, don't retry it or work around it: follow the message, which gives the command to run with okffs on the user's computer. " +
     "Settings come from the committed .okffs-cloud file (written by `okffs setup --cloud` or the configure tool), not a .env file."
   );
 }

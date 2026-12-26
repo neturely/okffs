@@ -2,8 +2,8 @@
 // in Claude cloud sessions. Non-interactive, so Claude can run it for the user
 // and open the PR. Touches only the working tree; it never commits.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { findGitRoot } from "../env_load.js";
 import { parseCommaList } from "../config.js";
@@ -11,6 +11,7 @@ import { isValidAppName } from "../apps.js";
 import { packageVersion } from "./banner.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "./env.js";
 import { CLOUD_SETTINGS_FILE, addToMcpJson, committable, defaultBranchSettings, withCloudGuidance } from "./cloud_files.js";
+import { CLOUD_WORKFLOW_PATH, cloudWorkflow, keptBranches } from "../cloud_workflow.js";
 
 const read = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
@@ -42,7 +43,7 @@ function writeSettings(dir: string, extra: Record<string, string>): Record<strin
   return values;
 }
 
-export function runCloudSetup(cwd: string = process.cwd()): number {
+export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()): number {
   const root = findGitRoot(cwd);
   if (!root) {
     console.error("Run this inside a git repository.");
@@ -76,6 +77,15 @@ export function runCloudSetup(cwd: string = process.cwd()): number {
   writeFileSync(join(root, guide), withCloudGuidance(read(join(root, guide))), "utf8");
   files.push(guide);
 
+  // The owner's opt-in is merging this file (#402).
+  const withWorkflow = !args.includes("--no-workflow");
+  if (withWorkflow) {
+    const path = join(root, CLOUD_WORKFLOW_PATH);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, cloudWorkflow(keptBranches(values.OKFFS_BASE_BRANCH, values.OKFFS_PROTECTED_BRANCH)), "utf8");
+    files.push(CLOUD_WORKFLOW_PATH);
+  }
+
   const ignored = [...files, ".mcp.json"].filter((f, i, all) => all.indexOf(f) === i && existsSync(join(root, f)) && isGitIgnored(root, f));
   console.log(
     [
@@ -86,6 +96,17 @@ export function runCloudSetup(cwd: string = process.cwd()): number {
       ...(Object.keys(values).length ? Object.entries(values).map(([k, v]) => `  ${k}=${v}`) : ["  (none — okffs's defaults apply)"]),
       "",
       ...(ignored.length ? [`⚠ Ignored by .gitignore, so cloud sessions won't see: ${ignored.join(", ")}. Un-ignore them if you want them there.`, ""] : []),
+      ...(withWorkflow
+        ? [
+            `⚠ Read this before merging ${CLOUD_WORKFLOW_PATH}:`,
+            "  Claude's cloud blocks tags, releases and branch deletion on purpose. This file lets okffs do those",
+            "  three through GitHub Actions instead, so merging it is your decision to allow them. It never deletes",
+            "  the default branch, your base or protected branches, or main, master and develop.",
+            "  It works once it is on the default branch. Private repos use Actions minutes for each step.",
+            "  Leave it out with --no-workflow; okffs then tells you which steps to do by hand.",
+            "",
+          ]
+        : ["Without okffs's workflow, tags, releases and branch deletion can't be done from cloud sessions.", ""]),
       "No token is included; Claude's cloud signs in to GitHub for you.",
       "Next: review these files, commit them on a branch and open a pull request.",
     ].join("\n")
