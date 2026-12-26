@@ -436,11 +436,15 @@ async function runCloudStep(step: CloudStep): Promise<CloudStepResult> {
     },
     stopReason: async (id) => {
       const job = await cloudJobId(id);
-      if (job === null) return null;
-      const notes = await request<Array<{ title: string | null; message: string }>>(`/repos/${owner}/${repo}/check-runs/${job}/annotations`);
-      return notes.find((n) => n.title === "okffs")?.message ?? null;
+      return job === null ? null : cloudJobNote(job);
     },
   });
+}
+
+/** The reason okffs's workflow gave for not doing its step, when it gave one. */
+async function cloudJobNote(jobId: number): Promise<string | null> {
+  const notes = await request<Array<{ title: string | null; message: string }>>(`/repos/${owner}/${repo}/check-runs/${jobId}/annotations`);
+  return notes.find((n) => n.title === "okffs")?.message ?? null;
 }
 
 /** The job that ran in one of okffs's workflow runs (the other one is skipped). */
@@ -457,7 +461,8 @@ export async function runBoardRequest<T>(board: BoardRequest): Promise<T> {
   if (!result.ok) throw new CloudUnavailableError(result.why);
   const job = await cloudJobId(result.runId);
   const answer = job === null ? null : readAnswer<T>(await getActionsJobLog(job), privateKey);
-  if (answer === null) throw new CloudUnavailableError("The board step ran, but its answer couldn't be read. Check the board before trying again.");
+  const note = answer === null && job !== null ? await cloudJobNote(job).catch(() => null) : null;
+  if (answer === null) throw new CloudUnavailableError(note ?? "The board step ran, but its answer couldn't be read. Check the board before trying again.");
   return answer;
 }
 

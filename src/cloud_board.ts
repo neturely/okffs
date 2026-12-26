@@ -33,6 +33,8 @@ export const BOARD_SCRIPT = `
 const { createCipheriv, publicEncrypt, createPublicKey, randomBytes } = require("crypto");
 const env = process.env;
 const stop = (why) => { console.log("::error title=okffs::" + String(why).replace(/\\s+/g, " ").slice(0, 400)); process.exit(1); };
+// The token is optional, so a missing one is a note. A failed run would email the user for every issue.
+const skip = (why) => { console.log("::notice title=okffs::" + why); process.exit(0); };
 
 const rest = async (path) => {
   const res = await fetch("https://api.github.com/repos/" + env.GITHUB_REPOSITORY + path, { headers: { Authorization: "Bearer " + env.READ_TOKEN, Accept: "application/vnd.github+json" } });
@@ -112,7 +114,7 @@ const answer = (value) => {
 };
 
 (async () => {
-  if (!env.BOARD_TOKEN) stop("No board token is saved in this repo yet. Set it up: " + env.SETUP_URL);
+  if (!env.BOARD_TOKEN) skip("No board token is saved in this repo yet. Set it up: " + env.SETUP_URL);
   const request = JSON.parse(env.REQUEST);
   checkBoard(request.project);
   await checkLock();
