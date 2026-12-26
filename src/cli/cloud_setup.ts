@@ -8,7 +8,8 @@ import { dirname, join } from "node:path";
 import { findGitRoot } from "../env_load.js";
 import { parseCommaList } from "../config.js";
 import { isValidAppName } from "../apps.js";
-import { packageVersion } from "../package_spec.js";
+import { PACKAGE, packageSpec, packageVersion } from "../package_spec.js";
+import { allKeys } from "./manifest.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "./env.js";
 import { CLOUD_SETTINGS_FILE, addToMcpJson, committable, defaultBranchSettings, withCloudGuidance } from "./cloud_files.js";
 import { BOARD_SETUP_URL } from "../cloud_board.js";
@@ -40,7 +41,7 @@ function writeSettings(dir: string, extra: Record<string, string>): Record<strin
   const current = parseEnv(path);
   const values = committable({ ...extra, ...current.values, ...parseEnv(join(dir, ".env")).values });
   const collected: Collected = Object.fromEntries(Object.entries(values).map(([k, value]) => [k, { state: "set" as const, value }]));
-  writeEnv(path, serializeEnv(collected, current.preamble, current.postamble, packageVersion()));
+  writeEnv(path, serializeEnv(collected, current.preamble, current.postamble, packageVersion(), true));
   return values;
 }
 
@@ -89,14 +90,18 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
   }
 
   const ignored = [...files, ".mcp.json"].filter((f, i, all) => all.indexOf(f) === i && existsSync(join(root, f)) && isGitIgnored(root, f));
+  const unattended = ["OKFFS_AUTO_MERGE_BASE", "OKFFS_AUTO_MERGE_PROTECTED", "OKFFS_TAG_RELEASE"].filter((k) => values[k] === "true");
   console.log(
     [
       "okffs is ready for Claude cloud sessions (beta) once these files are merged:",
       ...files.map((f) => `  ${f}`),
       "",
       "Settings, used only in cloud sessions:",
-      ...(Object.keys(values).length ? Object.entries(values).map(([k, v]) => `  ${k}=${v}`) : ["  (none — okffs's defaults apply)"]),
+      ...(Object.keys(values).length ? allKeys().filter((k) => values[k]).map((k) => `  ${k}=${values[k]}`) : ["  (none — okffs's defaults apply)"]),
       "",
+      ...(unattended.length
+        ? [`⚠ ${unattended.join(" and ")} came along, so okffs may merge or tag by itself from the cloud too. Take ${unattended.length > 1 ? "them" : "it"} out of ${CLOUD_SETTINGS_FILE} if you don't want that.`, ""]
+        : []),
       ...(ignored.length ? [`⚠ Ignored by .gitignore, so cloud sessions won't see: ${ignored.join(", ")}. Un-ignore them if you want them there.`, ""] : []),
       ...(withWorkflow
         ? [
@@ -112,6 +117,7 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
         : ["Without okffs's workflow, tags, releases and branch deletion can't be done from cloud sessions.", ""]),
       "No token is included; Claude's cloud signs in to GitHub for you.",
       "Next: review these files, commit them on a branch and open a pull request.",
+      ...(packageSpec().endsWith("@next") ? [`This is a preview of okffs. After the release, run \`npx -y ${PACKAGE}@latest setup --cloud\` to move these files to it.`] : []),
     ].join("\n")
   );
   return 0;
