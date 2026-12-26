@@ -19,6 +19,18 @@ export const CLOUD_WORKFLOW_PATH = `.github/workflows/${CLOUD_WORKFLOW_FILE}`;
 const ALWAYS_KEPT = ["main", "master", "develop"];
 const SAFE_NAME = /^[A-Za-z0-9._/-]+$/;
 
+/** Start of the names of the workflow's jobs, by which okffs knows them. */
+const CLOUD_JOB = "okffs cloud ";
+
+/**
+ * Drop okffs's own cloud steps from a commit's check runs. GitHub hangs them on
+ * the default branch's latest commit, where a failed or running step would look
+ * like a failed or pending check of a PR from that branch (develop → main).
+ */
+export function withoutCloudSteps<T extends { name: string; app?: { slug?: string } | null }>(runs: T[]): T[] {
+  return runs.filter((r) => !(r.app?.slug === "github-actions" && r.name.startsWith(CLOUD_JOB)));
+}
+
 /** The branches the cloud route refuses to delete: the usual long-lived ones plus the configured ones. */
 export function keptBranches(...configured: Array<string | null | undefined>): string[] {
   return [...new Set([...ALWAYS_KEPT, ...configured.filter((b): b is string => Boolean(b) && SAFE_NAME.test(b!))])];
@@ -78,6 +90,7 @@ permissions: {}
 
 jobs:
   okffs:
+    name: ${CLOUD_JOB}step
     if: inputs.step != 'board'
     permissions:
       contents: write
@@ -132,6 +145,7 @@ jobs:
           echo "Done: $STEP $NAME"
 
   board:
+    name: ${CLOUD_JOB}board
     if: inputs.step == 'board'
     # The token is saved in this environment, which only the default branch may use.
     environment:
