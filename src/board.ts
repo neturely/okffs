@@ -9,7 +9,7 @@
 // `boardError`. Field writes are always non-fatal.
 
 import { config } from "./config.js";
-import { CloudUnavailableError } from "./cloud.js";
+import { CloudUnavailableError, isCloudSession } from "./cloud.js";
 import type { BoardFieldAnswer } from "./cloud_board.js";
 import { setIssueFieldByName, summarizeGitHubError } from "./github.js";
 import {
@@ -26,8 +26,8 @@ import {
 export type BoardFieldOutcome = { applied: string } | { skipped: string };
 
 export interface BoardAddResult {
-  itemId: string | null; // null when a cloud session couldn't reach the board (#373)
-  unavailable?: string; // why, when itemId is null
+  itemId: string | null; // null when a cloud session couldn't reach the board (#373), or no board is used (#413)
+  unavailable?: string; // why the board couldn't be reached
   priority: BoardFieldOutcome | null; // null when no priority was requested
   effort: BoardFieldOutcome | null;
 }
@@ -128,13 +128,37 @@ async function applyBoardSingleSelect(
 }
 
 // Cloud sessions only (#373): set Priority/Effort as an org Issue Field over REST.
-async function applyIssueField(issueNumber: number, label: string, value: string): Promise<BoardFieldOutcome> {
+// Null when the field isn't known in this repo.
+async function tryIssueField(issueNumber: number, label: string, value: string): Promise<BoardFieldOutcome | null> {
   try {
-    if (await setIssueFieldByName(issueNumber, label, value)) return { applied: value };
-    return { skipped: `no recent issue in this repo has a ${label} value, so okffs can't look the field up from a cloud session. Set it on GitHub.` };
+    return (await setIssueFieldByName(issueNumber, label, value)) ? { applied: value } : null;
   } catch (err) {
     return { skipped: `write failed — ${summarizeGitHubError(err)}` };
   }
+}
+
+export async function applyIssueField(issueNumber: number, label: string, value: string): Promise<BoardFieldOutcome> {
+  return (
+    (await tryIssueField(issueNumber, label, value)) ?? {
+      skipped: `no recent issue in this repo has a ${label} value, so okffs can't look the field up from a cloud session. Set it on GitHub.`,
+    }
+  );
+}
+
+/**
+ * Set a new issue's Priority/Effort when okffs isn't adding issues to a board
+ * (#413). Cloud sessions only: the values live on the issue there and need no
+ * board or token. The agent infers these for every issue, so a repo without the
+ * fields is skipped quietly. Null when there is nothing to report.
+ */
+export async function setFieldsWithoutBoard(
+  issueNumber: number,
+  opts: { priority?: string | null; effort?: string | null }
+): Promise<BoardAddResult | null> {
+  if (!isCloudSession()) return null;
+  const priority = opts.priority ? await tryIssueField(issueNumber, "Priority", opts.priority) : null;
+  const effort = opts.effort ? await tryIssueField(issueNumber, "Effort", opts.effort) : null;
+  return priority || effort ? { itemId: null, priority, effort } : null;
 }
 
 // A card reached through okffs's workflow has no item id here, so the issue
@@ -258,7 +282,7 @@ export function renderBoardLines(args: {
   const ind = args.indent ?? "";
   const lines: string[] = [];
 
-  if (args.addedToBoard || args.boardUnavailable) {
+  if (args.addedToBoard || args.boardUnavailable || args.priority || args.effort) {
     const bits = [
       args.priority && "applied" in args.priority ? `priority: ${args.priority.applied}` : null,
       args.effort && "applied" in args.effort ? `effort: ${args.effort.applied}` : null,
@@ -267,7 +291,7 @@ export function renderBoardLines(args: {
     if (args.addedToBoard) {
       lines.push(`${ind}Board: added to the project${bits.length ? ` (${bits.join(", ")})` : ""}`);
     } else {
-      lines.push(`${ind}Board: skipped — ${args.boardUnavailable}`);
+      if (args.boardUnavailable) lines.push(`${ind}Board: skipped — ${args.boardUnavailable}`);
       if (bits.length) lines.push(`${ind}Set on the issue: ${bits.join(", ")}`);
     }
 

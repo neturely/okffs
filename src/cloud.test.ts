@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { after, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
   branchNotDeletedNote,
@@ -25,6 +25,18 @@ const ORG = new Error('GitHub API error 403: {"message":"This GitHub API path is
 const WRITE = new Error('GitHub API error 403: {"message":"Write access to this GitHub API path is not permitted through this proxy."}');
 const RELEASE = new Error('GitHub API error 403: {"message":"Creating, editing, or deleting releases is not permitted for this session type."}');
 
+// The refusal checks read the session marker from the environment.
+const wasRemote = process.env.CLAUDE_CODE_REMOTE;
+beforeEach(() => { process.env.CLAUDE_CODE_REMOTE = "true"; });
+after(() => { if (wasRemote === undefined) delete process.env.CLAUDE_CODE_REMOTE; else process.env.CLAUDE_CODE_REMOTE = wasRemote; });
+
+test("outside a cloud session even the proxy's wording never triggers a cloud route", () => {
+  delete process.env.CLAUDE_CODE_REMOTE;
+  assert.equal(isCloudGraphqlRefusal(GRAPHQL), false);
+  for (const err of [ORG, WRITE, RELEASE]) assert.equal(isCloudPathRefusal(err), false);
+  assert.equal(asBoardError(GRAPHQL), GRAPHQL);
+});
+
 test("only the cloud proxy's own refusals are recognised", () => {
   assert.equal(isCloudGraphqlRefusal(GRAPHQL), true);
   assert.equal(isCloudPathRefusal(ORG), true);
@@ -32,7 +44,7 @@ test("only the cloud proxy's own refusals are recognised", () => {
   assert.equal(isCloudPathRefusal(RELEASE), true);
 });
 
-test("ordinary GitHub errors on a local machine never trigger a cloud route", () => {
+test("ordinary GitHub errors never trigger a cloud route", () => {
   for (const msg of [
     'GitHub GraphQL error 403: {"message":"Resource not accessible by personal access token"}',
     'GitHub GraphQL error 401: {"message":"Bad credentials"}',

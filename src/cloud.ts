@@ -6,8 +6,8 @@
 // https://code.claude.com/docs/en/cloud-environments#github-proxy
 //
 // Rule: the normal route always goes first. A cloud route runs only when the
-// error is one of the proxy's OWN refusals, recognised by its wording below, so
-// an ordinary GitHub 401/403/404 on a local machine never triggers one.
+// session is a cloud session AND the error is one of the proxy's OWN refusals,
+// recognised by its wording below. Nothing here can run on a local machine.
 
 import type { PullRequestReview, ReviewComment, ReviewThread } from "./github.js";
 
@@ -23,12 +23,12 @@ const errorText = (err: unknown): string => (err instanceof Error ? err.message 
 
 /** The proxy's refusal of api.github.com/graphql. */
 export function isCloudGraphqlRefusal(err: unknown): boolean {
-  return /^GitHub GraphQL error 403:.*GitHub GraphQL is not available from Claude Code sessions/s.test(errorText(err));
+  return isCloudSession() && /^GitHub GraphQL error 403:.*GitHub GraphQL is not available from Claude Code sessions/s.test(errorText(err));
 }
 
 /** The proxy's refusal of a REST path (org-level paths, git refs/tags writes, releases, …). */
 export function isCloudPathRefusal(err: unknown): boolean {
-  return /^GitHub API error 403:.*(not permitted through this proxy|not permitted for this session type|sessions are bound to their configured repositories)/s.test(errorText(err));
+  return isCloudSession() && /^GitHub API error 403:.*(not permitted through this proxy|not permitted for this session type|sessions are bound to their configured repositories)/s.test(errorText(err));
 }
 
 /** Thrown when an action has no cloud route at all. */

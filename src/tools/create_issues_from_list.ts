@@ -7,6 +7,7 @@ import { isEpicType, epicNoBranchNote } from "../epic.js";
 import {
   boardAutoAddEnabled,
   addIssueToBoard,
+  setFieldsWithoutBoard,
   applyInitialStatus,
   renderBoardLines,
   type BoardAddResult,
@@ -127,6 +128,8 @@ export async function handler(input: z.infer<typeof inputSchema>) {
         boardError = err instanceof Error ? err.message : String(err);
         console.warn(`[okffs] Failed to add #${issue.number} to project board:`, boardError);
       }
+    } else {
+      boardAdd = await setFieldsWithoutBoard(issue.number, { priority: resolvedPriority, effort: resolvedEffort });
     }
 
     const entryLines = [
