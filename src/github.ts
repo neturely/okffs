@@ -6,6 +6,7 @@ import { pushNewBranch } from "./git.js";
 import {
   CLOUD_TOKEN_PLACEHOLDER,
   CloudUnavailableError,
+  branchNotDeletedNote,
   buildCloudReview,
   fieldIdsFromIssues,
   isCloudGraphqlRefusal,
@@ -19,6 +20,7 @@ import {
   type RestReview,
   type RestReviewComment,
 } from "./cloud.js";
+import { CLOUD_WORKFLOW_FILE, keptBranches, runStep, type CloudStep, type CloudStepResult } from "./cloud_workflow.js";
 
 const BASE = "https://api.github.com";
 
@@ -413,17 +415,65 @@ export async function upsertIssueCommentByMarker(
   return { action: "created", url: created.html_url };
 }
 
-/** Delete a branch. Returns false when a cloud session refuses it (#373); any other failure throws. */
-export async function deleteBranch(branchName: string): Promise<boolean> {
+/**
+ * Do one step through okffs's workflow in the user's repo (#402). Used only
+ * after a cloud session's proxy has refused the normal route.
+ */
+async function runCloudStep(step: CloudStep): Promise<CloudStepResult> {
+  const actions = `/repos/${owner}/${repo}/actions`;
+  return runStep(step, {
+    start: async (inputs) => {
+      const run = await request<{ workflow_run_id?: number; html_url?: string } | undefined>(
+        `${actions}/workflows/${CLOUD_WORKFLOW_FILE}/dispatches`,
+        { method: "POST", body: JSON.stringify({ ref: await getRepoDefaultBranch(), inputs, return_run_details: true }) }
+      );
+      return run?.workflow_run_id ? { id: run.workflow_run_id, url: run.html_url ?? `https://github.com/${owner}/${repo}/actions/runs/${run.workflow_run_id}` } : null;
+    },
+    conclusion: async (id) => {
+      const run = await request<{ status: string; conclusion: string | null }>(`${actions}/runs/${id}`);
+      return run.status === "completed" ? run.conclusion ?? "unknown" : null;
+    },
+    stopReason: async (id) => {
+      const { jobs } = await request<{ jobs: Array<{ id: number }> }>(`${actions}/runs/${id}/jobs`);
+      if (!jobs[0]) return null;
+      const notes = await request<Array<{ title: string | null; message: string }>>(`/repos/${owner}/${repo}/check-runs/${jobs[0].id}/annotations`);
+      return notes.find((n) => n.title === "okffs")?.message ?? null;
+    },
+  });
+}
+
+/**
+ * Delete a branch. Returns null once it is gone, or the reason when a cloud
+ * session refused it and the workflow route didn't do it either (#373, #402).
+ * Any other failure throws.
+ */
+export async function deleteBranch(branchName: string): Promise<string | null> {
   try {
     await request(`/repos/${owner}/${repo}/git/refs/heads/${branchName}`, {
       method: "DELETE",
     });
-    return true;
+    return null;
   } catch (err) {
-    if (isCloudPathRefusal(err)) return false;
-    throw err;
+    if (!isCloudPathRefusal(err)) throw err;
+    if (isKeptBranch(branchName)) return `${branchName} is a long-lived branch, so okffs doesn't delete it from a cloud session.`;
+    const result = await runCloudStep({ step: "delete-branch", name: branchName });
+    return result.ok ? null : result.why;
   }
+}
+
+const isKeptBranch = (branch: string): boolean => keptBranches(config.baseBranch, config.protectedBranch).includes(branch);
+
+/**
+ * deleteBranch for cloud sessions, with the clean-up GitHub would have done:
+ * when the branch stays, its open PRs are closed instead. Returns null once the
+ * branch is gone, else a note for the user.
+ */
+export async function deleteBranchInCloud(branchName: string): Promise<string | null> {
+  const why = await deleteBranch(branchName);
+  if (why === null) return null;
+  // A long-lived branch's PRs (a promotion, say) are not this issue's to close.
+  const closed = isKeptBranch(branchName) ? [] : await closeOpenPullRequestsForBranch(branchName);
+  return branchNotDeletedNote(owner!, repo!, branchName, why, closed);
 }
 
 export async function getBranchCommits(branchName: string, baseBranch: string): Promise<Array<{ sha: string; commit: { message: string } }>> {
@@ -877,10 +927,8 @@ export async function createTag(tag: string, sha: string): Promise<void> {
     });
   } catch (err) {
     if (!isCloudPathRefusal(err)) throw err;
-    throw new CloudUnavailableError(
-      `Claude cloud sessions can't create tags. Create the tag and release here: ${newReleaseUrl(owner!, repo!, tag, sha)} ` +
-        "— or re-run promote_branch from okffs on your computer."
-    );
+    const result = await runCloudStep({ step: "create-tag", name: tag, sha });
+    if (!result.ok) throw new CloudUnavailableError(`${result.why} To create the tag and release by hand: ${newReleaseUrl(owner!, repo!, tag, sha)}`);
   }
 }
 
@@ -912,8 +960,15 @@ export async function getReleaseByTag(tag: string): Promise<{ html_url: string }
 
 /** Create a GitHub Release for an existing tag. */
 export async function createRelease(input: { tag: string; name: string; body: string; prerelease: boolean }): Promise<{ html_url: string }> {
-  return request(`/repos/${owner}/${repo}/releases`, {
-    method: "POST",
-    body: JSON.stringify({ tag_name: input.tag, name: input.name, body: input.body, prerelease: input.prerelease, make_latest: input.prerelease ? "false" : "true" }),
-  });
+  try {
+    return await request(`/repos/${owner}/${repo}/releases`, {
+      method: "POST",
+      body: JSON.stringify({ tag_name: input.tag, name: input.name, body: input.body, prerelease: input.prerelease, make_latest: input.prerelease ? "false" : "true" }),
+    });
+  } catch (err) {
+    if (!isCloudPathRefusal(err)) throw err;
+    const result = await runCloudStep({ step: "create-release", name: input.tag, title: input.name, notes: input.body, prerelease: input.prerelease });
+    if (!result.ok) throw new CloudUnavailableError(result.why);
+    return (await getReleaseByTag(input.tag)) ?? { html_url: `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(input.tag)}` };
+  }
 }
