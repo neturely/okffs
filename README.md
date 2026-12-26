@@ -191,7 +191,7 @@ The files are committed, so check them before merging, especially in a public re
 
 ### The Projects board from the cloud
 
-Skip this if you don't use a GitHub Projects board. Priority, Effort and Issue Type can work without it.
+Skip this if you don't use a GitHub Projects board. From the cloud, okffs sets Priority, Effort and Issue Type on the issue itself, so they need no board, token or settings. Your organization must have those fields, and at least one recent issue in the repo must already have a Priority or Effort, because that is how okffs finds them.
 
 Claude's cloud can't reach the board, and GitHub's built-in workflow token has no access to Projects. So the same `okffs-cloud.yml` workflow needs a token of yours, saved once on GitHub. **Never paste this token into Claude.**
 

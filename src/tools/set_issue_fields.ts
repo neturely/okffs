@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { getIssue } from "../github.js";
 import { config } from "../config.js";
-import { addIssueToBoard, type BoardFieldOutcome } from "../board.js";
+import { addIssueToBoard, applyIssueField, type BoardFieldOutcome } from "../board.js";
+import { isCloudSession } from "../cloud.js";
 import { applyIssueType } from "../issue_types.js";
 
 export const name = "set_issue_fields";
@@ -36,7 +37,11 @@ export async function handler(input: z.infer<typeof inputSchema>) {
 
   // Board fields (Priority/Effort) — gated on the Projects integration.
   if (input.priority || input.effort) {
-    if (!config.projectEnabled) {
+    if (!config.projectEnabled && isCloudSession()) {
+      // No board needed there: the values are set on the issue itself (#413).
+      if (input.priority) lines.push(renderOutcome("Priority", input.priority, await applyIssueField(input.issue_number, "Priority", input.priority)));
+      if (input.effort) lines.push(renderOutcome("Effort", input.effort, await applyIssueField(input.issue_number, "Effort", input.effort)));
+    } else if (!config.projectEnabled) {
       lines.push("⚠ Priority/Effort not set — OKFFS_PROJECT_ENABLED is not set, so board field updates are disabled.");
     } else {
       const issue = await getIssue(input.issue_number);
