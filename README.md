@@ -324,6 +324,13 @@ All optional; unset unless noted. Grouped by concern — the same groups appear 
 - GitHub is always the source of truth for issue state — never local.
 - **Prefer okffs tools over raw `git`/`gh`.** When an okffs tool covers the action — issues, PRs, comments, review threads (`resolve_review_thread` / `address_pr_review`), releases, project status — use it and honour its env toggles (`OKFFS_RESOLVE_THREADS`, `OKFFS_BASE_BRANCH`, `OKFFS_PROTECTED_BRANCH`, …) rather than re-deriving the behaviour. Fall back to raw `git`/`gh` only when no okffs tool fits.
 
+## Getting help
+
+- **Setup or connection problems:** run `npx @neturely/okffs setup` again. It checks your token, repo and branches against GitHub and tells you what's wrong.
+- **Questions and bugs:** search the [open issues](https://github.com/neturely/okffs/issues) first, then [open a new one](https://github.com/neturely/okffs/issues/new). Include what you asked Claude to do, the full error message, and your okffs and Node.js versions.
+
+Issues are public, so never paste your GitHub token or the contents of your `.env`.
+
 ## Contributing
 
 Bug reports, feature ideas, and PRs are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, how to add a tool, commit/branch conventions, and publishing. Release notes live in [CHANGELOG.md](CHANGELOG.md) and on the [Releases](https://github.com/neturely/okffs/releases) page.
