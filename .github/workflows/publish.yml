@@ -21,7 +21,7 @@ jobs:
           OP: ${{ inputs.op }}
           ARG: ${{ inputs.arg }}
         run: |
-          case "$ARG" in okffs-bridge-*) ;; *) echo "refused: $ARG"; exit 1;; esac
+          case "$ARG" in okffs-bridge-*|okffs-cloud-test-multi|397-health-cloud-test-multi-app-safe|release/health-0.2.0|378-publish-releases-automatically-on-merge|395-close-the-pull-request-when|okffs-cloud-bridge-test) ;; *) echo "refused: $ARG"; exit 1;; esac
           case "$OP" in
             delete_branch) gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$ARG" ;;
             create_tag) gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$ARG" -f sha="$GITHUB_SHA" -q .ref ;;
