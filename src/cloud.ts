@@ -1,4 +1,4 @@
-// Claude cloud session support (beta, #373). Pure — no imports from github.ts,
+// Claude cloud session support (beta, #373). No imports from github.ts,
 // so everything here is unit-testable without a configured environment.
 //
 // Cloud sessions reach GitHub through a proxy that refuses GraphQL, org-level
@@ -9,6 +9,7 @@
 // session is a cloud session AND the error is one of the proxy's OWN refusals,
 // recognised by its wording below. Nothing here can run on a local machine.
 
+import { packageSpec } from "./package_spec.js";
 import type { PullRequestReview, ReviewComment, ReviewThread } from "./github.js";
 
 /** True inside a Claude cloud session. Claude sets this marker there and never locally. */
@@ -199,7 +200,7 @@ export function localFallback(tool: string, args: Record<string, unknown>, needs
   const json = JSON.stringify(args).replace(/'/g, "'\\''");
   return (
     `okffs on the user's own computer can do this${needs ? ` (${needs})` : ""}. If you can run commands there, for example with Remote Control, run this in the same folder of their copy of the repo; otherwise give it to them to run:\n` +
-    `npx -y @neturely/okffs@latest call ${tool} '${json}'`
+    `npx -y ${packageSpec()} call ${tool} '${json}'`
   );
 }
 

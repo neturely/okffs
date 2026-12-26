@@ -1,4 +1,5 @@
 // Pure file transforms for `okffs setup --cloud` (#373).
+import { PACKAGE, packageSpec } from "../package_spec.js";
 
 /** Committed settings file, read only in Claude cloud sessions. Never holds a token. */
 export const CLOUD_SETTINGS_FILE = ".okffs-cloud";
@@ -8,13 +9,6 @@ export const NEVER_COMMIT = new Set(["GITHUB_TOKEN"]);
 
 export function committable(values: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== "" && !NEVER_COMMIT.has(k)));
-}
-
-const PACKAGE = "@neturely/okffs";
-
-/** A preview build (0.16.0-rc.0) is only on npm's `next` tag, so files it writes must point there. */
-export function packageSpec(version: string): string {
-  return `${PACKAGE}@${version.includes("-") ? "next" : "latest"}`;
 }
 
 /**

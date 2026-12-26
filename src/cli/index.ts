@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { runSetup } from "./setup.js";
 import { runCloudSetup } from "./cloud_setup.js";
 import { runCall, runTools } from "./call.js";
-import { packageVersion } from "./banner.js";
+import { packageVersion } from "../package_spec.js";
 
 /** Subcommands that route to the CLI rather than the MCP server. */
 export const SUBCOMMANDS = new Set(["setup", "login", "tools", "call"]);

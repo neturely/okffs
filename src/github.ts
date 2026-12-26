@@ -483,15 +483,16 @@ export async function deleteBranch(branchName: string): Promise<string | null> {
 const isKeptBranch = (branch: string): boolean => keptBranches(config.baseBranch, config.protectedBranch).includes(branch);
 
 /**
- * deleteBranch for cloud sessions, with the clean-up GitHub would have done:
- * when the branch stays, its open PRs are closed instead. Returns null once the
- * branch is gone, else a note for the user.
+ * deleteBranch for cloud sessions, which also closes the branch's open PRs.
+ * GitHub does that itself for a normal deletion, but not when the branch stays,
+ * nor when okffs's workflow deletes it. Returns null once the branch is gone,
+ * else a note for the user.
  */
 export async function deleteBranchInCloud(branchName: string): Promise<string | null> {
   const why = await deleteBranch(branchName);
-  if (why === null) return null;
   // A long-lived branch's PRs (a promotion, say) are not this issue's to close.
   const closed = isKeptBranch(branchName) ? [] : await closeOpenPullRequestsForBranch(branchName);
+  if (why === null) return null;
   return branchNotDeletedNote(owner!, repo!, branchName, why, closed);
 }
 
