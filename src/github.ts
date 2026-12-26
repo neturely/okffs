@@ -21,7 +21,7 @@ import {
   type RestReviewComment,
 } from "./cloud.js";
 import { newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
-import { CLOUD_WORKFLOW_FILE, keptBranches, runStep, type CloudStep, type CloudStepResult } from "./cloud_workflow.js";
+import { CLOUD_WORKFLOW_FILE, keptBranches, runStep, withoutCloudSteps, type CloudStep, type CloudStepResult } from "./cloud_workflow.js";
 
 const BASE = "https://api.github.com";
 
@@ -658,7 +658,14 @@ export interface CheckRunsResult {
   }>;
 }
 export async function getCheckRuns(sha: string): Promise<CheckRunsResult> {
-  return request(`/repos/${owner}/${repo}/commits/${sha}/check-runs?per_page=100`);
+  const path = `/repos/${owner}/${repo}/commits/${sha}/check-runs?per_page=100`;
+  const result = await request<CheckRunsResult>(path);
+  // okffs's cloud steps can fill a page by themselves, so never judge by the first one alone.
+  for (let page = 2, last = result; result.check_runs.length < result.total_count && last.check_runs.length > 0; page++) {
+    last = await request<CheckRunsResult>(`${path}&page=${page}`);
+    result.check_runs.push(...last.check_runs);
+  }
+  return { ...result, check_runs: withoutCloudSteps(result.check_runs) };
 }
 
 /** The commit sha a branch, tag or sha resolves to (commits API accepts all three; an annotated tag is peeled). */

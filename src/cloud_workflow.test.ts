@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CLOUD_WORKFLOW_MISSING, cloudWorkflow, keptBranches, runStep, stepInputs, type CloudStepDeps } from "./cloud_workflow.js";
+import { CLOUD_WORKFLOW_MISSING, cloudWorkflow, keptBranches, withoutCloudSteps, runStep, stepInputs, type CloudStepDeps } from "./cloud_workflow.js";
 
 // ── The workflow's own script, run for real against a stand-in `gh` ─────────
 
@@ -135,4 +135,12 @@ test("runStep explains a missing workflow, a refused start and a slow run", asyn
 test("a failed status read doesn't end the wait", async () => {
   let n = 0;
   assert.deepEqual(await runStep(step, deps({ conclusion: async () => { if (++n === 1) throw new Error("blip"); return "success"; } })), { ok: true, runId: 1 });
+});
+
+test("okffs's own cloud steps don't count as a commit's checks", () => {
+  const names = [...cloudWorkflow([], []).matchAll(/^    name: (.*)$/gm)].map((m) => m[1]);
+  assert.equal(names.length, 2);
+  const actions = { slug: "github-actions" };
+  const others = [{ name: "test", app: actions }, { name: "board", app: actions }, { name: names[0], app: { slug: "other-ci" } }, { name: names[0], app: null }];
+  assert.deepEqual(withoutCloudSteps([...names.map((name) => ({ name, app: actions })), ...others]), others);
 });
