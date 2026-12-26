@@ -15,6 +15,7 @@ import {
   localFallback,
   needsProxyRelaunch,
   newReleaseUrl,
+  notAnIssueBranchNote,
   parseCloudThreadId,
   singleSelectValues,
 } from "./cloud.js";
@@ -142,4 +143,20 @@ test("branchNotDeletedNote gives the reason and names the PRs it closed, and onl
 test("localFallback gives a command that survives a quote in its arguments", () => {
   assert.ok(localFallback("delete_branch", { branch_name: "7-x", confirmed: true }).endsWith(`call delete_branch '{"branch_name":"7-x","confirmed":true}'`));
   assert.ok(localFallback("t", { a: "it's" }).endsWith(`call t '{"a":"it'\\''s"}'`));
+});
+
+test("a branch without an issue number is refused with a way forward", () => {
+  const keep = ["main", "develop"];
+  const local = notAnIssueBranchNote("o", "r", "it's-old", keep, false);
+  assert.match(local, /Nothing was deleted/);
+  assert.ok(local.endsWith(`run: git push origin --delete 'it'\\''s-old'`));
+  const cloud = notAnIssueBranchNote("o", "r", "feature/x", keep, true);
+  assert.match(cloud, /github\.com\/o\/r\/branches\/all\?query=feature%2Fx/);
+  assert.doesNotMatch(cloud, /git push/);
+});
+
+test("no deletion command for the repo's main branches", () => {
+  for (const cloud of [true, false]) {
+    assert.doesNotMatch(notAnIssueBranchNote("o", "r", "main", ["main"], cloud), /git push|https:/);
+  }
 });

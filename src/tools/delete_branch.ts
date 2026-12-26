@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { addIssueComment, deleteBranch, deleteBranchInCloud, closeIssue } from "../github.js";
-import { isCloudSession, localFallback } from "../cloud.js";
+import { addIssueComment, deleteBranch, deleteBranchInCloud, closeIssue, owner, repo } from "../github.js";
+import { isCloudSession, localFallback, notAnIssueBranchNote } from "../cloud.js";
+import { keptBranches } from "../cloud_workflow.js";
+import { config } from "../config.js";
 
 export const name = "delete_branch";
 
@@ -19,7 +21,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     return {
       content: [{
         type: "text" as const,
-        text: `[okffs] \`${input.branch_name}\` doesn't start with an issue number, so it isn't an okffs issue branch. Nothing was deleted.`,
+        text: notAnIssueBranchNote(owner!, repo!, input.branch_name, keptBranches(config.baseBranch, config.protectedBranch)),
       }],
     };
   }
