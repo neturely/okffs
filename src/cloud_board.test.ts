@@ -32,7 +32,7 @@ interface World {
 }
 
 function run(request: BoardRequest, world: World = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "okffs-board-"));
+  const dir = mkdtempSync(join(tmpdir(), "okffs-cloud-"));
   const log = join(dir, "mutations");
   writeFileSync(log, "");
   const replies = {
@@ -48,7 +48,7 @@ function run(request: BoardRequest, world: World = {}) {
     `const r = ${JSON.stringify(replies)};
     const reply = (json, status = 200) => ({ ok: status < 400, status, json: async () => json });
     globalThis.fetch = async (url, init) => {
-      if (url.endsWith("/environments/okffs-board")) return reply(r.environment);
+      if (url.endsWith("/environments/okffs-cloud")) return reply(r.environment);
       if (url.includes("deployment-branch-policies")) return reply(r.policies);
       if (url.includes("/issues/")) return reply({ node_id: "N_1" });
       const { query, variables } = JSON.parse(init.body);
@@ -123,7 +123,7 @@ bash("a public repo's token must be locked to the default branch", () => {
   ];
   for (const world of unlocked) {
     const r = run(set(), { ...world, items: onBoard });
-    assert.match(r.out, /::error title=okffs::The okffs-board environment must allow the develop branch only/);
+    assert.match(r.out, /::error title=okffs::The okffs-cloud environment must allow the develop branch only/);
     assert.deepEqual(r.mutations, []);
   }
   assert.ok(run(set(), { environment: { message: "Not Found" }, items: onBoard, env: { PRIVATE: "true" } }).ok);

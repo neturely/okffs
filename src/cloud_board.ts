@@ -11,8 +11,8 @@
 // script encrypts its answer to a key that only this okffs call holds.
 import { createDecipheriv, generateKeyPairSync, privateDecrypt, type KeyObject } from "node:crypto";
 
-export const BOARD_ENVIRONMENT = "okffs-board";
-export const BOARD_SECRET = "OKFFS_BOARD_TOKEN";
+export const CLOUD_ENVIRONMENT = "okffs-cloud";
+export const CLOUD_SECRET = "OKFFS_CLOUD_TOKEN";
 export const BOARD_SETUP_URL = "https://github.com/neturely/okffs#the-projects-board-from-the-cloud";
 
 export type BoardRequest =
@@ -50,15 +50,15 @@ const graphql = async (query, variables) => {
 // In a public repo the token must be locked to the default branch, or any pushed workflow could read it.
 const checkLock = async () => {
   if (env.PRIVATE === "true") return;
-  const environment = await rest("/environments/okffs-board");
+  const environment = await rest("/environments/okffs-cloud");
   const policy = environment.json.deployment_branch_policy;
   let locked = false;
   if (policy && policy.custom_branch_policies) {
-    const list = await rest("/environments/okffs-board/deployment-branch-policies?per_page=100");
+    const list = await rest("/environments/okffs-cloud/deployment-branch-policies?per_page=100");
     const names = (list.json.branch_policies || []).map((p) => p.name);
     locked = names.length > 0 && names.every((n) => n === env.DEFAULT_BRANCH);
   }
-  if (!locked) stop("The okffs-board environment must allow the " + env.DEFAULT_BRANCH + " branch only, so that no other branch can read the board token. Set it up: " + env.SETUP_URL);
+  if (!locked) stop("The okffs-cloud environment must allow the " + env.DEFAULT_BRANCH + " branch only, so that no other branch can read the board token. Set it up: " + env.SETUP_URL);
 };
 
 const list = async (request) => {

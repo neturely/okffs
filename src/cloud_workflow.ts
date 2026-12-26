@@ -9,7 +9,7 @@
 // mistakes; they are not a security boundary, because anyone who can push a
 // branch can already add a workflow.
 
-import { BOARD_ENVIRONMENT, BOARD_SCRIPT, BOARD_SECRET, BOARD_SETUP_URL, type BoardRequest } from "./cloud_board.js";
+import { CLOUD_ENVIRONMENT, BOARD_SCRIPT, CLOUD_SECRET, BOARD_SETUP_URL, type BoardRequest } from "./cloud_board.js";
 
 export const CLOUD_WORKFLOW_FILE = "okffs-cloud.yml";
 export const CLOUD_WORKFLOW_PATH = `.github/workflows/${CLOUD_WORKFLOW_FILE}`;
@@ -129,7 +129,7 @@ jobs:
     if: inputs.step == 'board'
     # The token is saved in this environment, which only the default branch may use.
     environment:
-      name: ${BOARD_ENVIRONMENT}
+      name: ${CLOUD_ENVIRONMENT}
       deployment: false
     permissions:
       actions: read
@@ -141,7 +141,7 @@ jobs:
       - name: Update or read the board
         shell: bash
         env:
-          BOARD_TOKEN: \${{ secrets.${BOARD_SECRET} }}
+          BOARD_TOKEN: \${{ secrets.${CLOUD_SECRET} }}
           READ_TOKEN: \${{ github.token }}
           PRIVATE: \${{ github.event.repository.private }}
           DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}
