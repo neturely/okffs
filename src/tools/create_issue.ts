@@ -5,6 +5,7 @@ import { issueAppFor } from "../multisite.js";
 import { createIssueBranch } from "../issue_branch_create.js";
 import { isEpicType, epicNoBranchNote } from "../epic.js";
 import { pushEmptyInitCommit } from "../git.js";
+import { isCloudSession } from "../cloud.js";
 import {
   boardAutoAddEnabled,
   addIssueToBoard,
@@ -267,7 +268,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     lines.push(
       ``,
       `To start work:`,
-      `  git fetch origin`,
+      isCloudSession() ? `  git fetch origin ${branchName}:${branchName}` : `  git fetch origin`,
       `  git checkout ${branchName}`,
     );
   }

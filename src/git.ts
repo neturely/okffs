@@ -23,6 +23,32 @@ export function currentBranch(): string | null {
   }
 }
 
+function refExists(ref: string): boolean {
+  try {
+    git(["show-ref", "--verify", "--quiet", ref]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Fetch one branch into origin/<branch>, also when this clone only follows another branch (--single-branch, --depth). */
+export function fetchBranch(branchName: string): void {
+  git(["fetch", "origin", `+refs/heads/${branchName}:refs/remotes/origin/${branchName}`]);
+}
+
+/** Check out a branch, fetching it first when this clone doesn't know it yet. */
+export function checkoutBranch(branchName: string): void {
+  try {
+    git(["checkout", branchName]);
+  } catch (err) {
+    // A known branch failed for another reason, such as changes in the way.
+    if (refExists(`refs/heads/${branchName}`)) throw err;
+    fetchBranch(branchName);
+    git(["checkout", "--no-track", "-b", branchName, `origin/${branchName}`]);
+  }
+}
+
 /**
  * Push an empty init commit to `branchName` so it diverges from base and GitHub
  * will accept a (draft) PR for it. Fetches, checks the branch out, commits
@@ -38,7 +64,7 @@ export function pushEmptyInitCommit(branchName: string, issueNumber: number): vo
   const previousBranch = currentBranch();
   try {
     git(["fetch", "origin"]);
-    git(["checkout", branchName]);
+    checkoutBranch(branchName);
     git(["commit", "--allow-empty", "-m", `chore: init branch for #${issueNumber}`]);
     git(["push", "origin", branchName]);
   } finally {
