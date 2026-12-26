@@ -8,6 +8,10 @@
   "bin": {
     "okffs": "dist/index.js"
   },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "tsc",
     "prepublishOnly": "npm run build",
