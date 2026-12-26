@@ -75,15 +75,7 @@ export async function handler(_input: z.infer<typeof inputSchema>) {
     }
     // Org-level Issue Field values (Priority/Effort on Neturely-style boards).
     // Needs the org permission, so only attempt when opted into a classic PAT.
-    if (isCloudSession()) {
-      // These come with the issues themselves there (#373); the issue's value wins.
-      for (const i of issues) {
-        const p = i.fieldValues.get("priority");
-        const e = i.fieldValues.get("effort");
-        if (p) priorityByIssue.set(i.number, p);
-        if (e) effortByIssue.set(i.number, e);
-      }
-    } else if (config.classicPat) {
+    if (config.classicPat && !isCloudSession()) {
       try {
         const orgValues = await getOrgIssueFieldValuesByNumber();
         for (const [num, vals] of orgValues) {
@@ -95,6 +87,17 @@ export async function handler(_input: z.infer<typeof inputSchema>) {
       } catch (err) {
         console.warn("[okffs] Failed to fetch org Issue Field values:", err instanceof Error ? err.message : err);
       }
+    }
+  }
+
+  // In a cloud session these come with the issues themselves, board or not (#373,
+  // #413). The issue's own value wins.
+  if (isCloudSession()) {
+    for (const i of issues) {
+      const p = i.fieldValues.get("priority");
+      const e = i.fieldValues.get("effort");
+      if (p) priorityByIssue.set(i.number, p);
+      if (e) effortByIssue.set(i.number, e);
     }
   }
 

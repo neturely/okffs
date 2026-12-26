@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createIssue, getDefaultBranch, getRef, buildBranchName } from "../github.js";
 import { config } from "../config.js";
 import { issueAppFor } from "../multisite.js";
-import { createIssueBranch, branchFailedNote } from "../issue_branch_create.js";
+import { createIssueBranch } from "../issue_branch_create.js";
 import { isEpicType, epicNoBranchNote } from "../epic.js";
 import {
   boardAutoAddEnabled,
@@ -104,8 +104,8 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     const branchName: string | null = isEpicType(resolvedType) ? null : buildBranchName(issue.number, task.title, taskApp.identifier);
     let branchNote = branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`;
     if (branchName) {
-      const { error } = await createIssueBranch(issue.number, branchName, ref.object.sha, taskBody);
-      if (error) branchNote = branchFailedNote(issue.number, branchName, defaultBranch, error);
+      const { note } = await createIssueBranch(issue.number, branchName, { branch: defaultBranch, sha: ref.object.sha }, taskBody);
+      if (note) branchNote = note;
     }
 
     // Native Issue Type — non-fatal per task, surfaced in the entry below.

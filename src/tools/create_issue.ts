@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createIssue, getDefaultBranch, getRef, buildBranchName, createDraftPullRequest, summarizeGitHubError } from "../github.js";
 import { config } from "../config.js";
 import { issueAppFor } from "../multisite.js";
-import { createIssueBranch, branchFailedNote } from "../issue_branch_create.js";
+import { createIssueBranch } from "../issue_branch_create.js";
 import { isEpicType, epicNoBranchNote } from "../epic.js";
 import { pushEmptyInitCommit } from "../git.js";
 import {
@@ -140,11 +140,9 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   let branchNote = branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`;
 
   if (branchName) {
-    const { error } = await createIssueBranch(issue.number, branchName, baseSha, issueBody);
-    if (error) {
-      branchNote = branchFailedNote(issue.number, branchName, defaultBranch, error);
-      branchName = null; // nothing to push to or open a draft PR from
-    }
+    const outcome = await createIssueBranch(issue.number, branchName, { branch: defaultBranch, sha: baseSha }, issueBody);
+    if (outcome.note) branchNote = outcome.note;
+    if (!outcome.created) branchName = null; // nothing to push to or open a draft PR from
   }
 
   // Set the native GitHub Issue Type (Task/Bug/Feature/…). Non-fatal, like the

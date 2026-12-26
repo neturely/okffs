@@ -12,7 +12,7 @@ import { packageVersion } from "../package_spec.js";
 import { parseEnv, serializeEnv, writeEnv, type Collected } from "./env.js";
 import { CLOUD_SETTINGS_FILE, addToMcpJson, committable, defaultBranchSettings, withCloudGuidance } from "./cloud_files.js";
 import { BOARD_SETUP_URL } from "../cloud_board.js";
-import { CLOUD_WORKFLOW_PATH, cloudWorkflow, keptBranches } from "../cloud_workflow.js";
+import { CLOUD_WORKFLOW_PATH, allowedBoards, cloudWorkflow, keptBranches } from "../cloud_workflow.js";
 
 const read = (path: string): string | null => (existsSync(path) ? readFileSync(path, "utf8") : null);
 
@@ -63,9 +63,10 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
 
   const files: string[] = [CLOUD_SETTINGS_FILE];
   const values = writeSettings(root, defaultBranchSettings(originHeads(root)));
+  const boards = [values.OKFFS_PROJECT_ID];
   for (const app of parseCommaList(values.OKFFS_APPS).map((a) => a.toLowerCase()).filter(isValidAppName)) {
     if (!existsSync(join(root, app))) continue;
-    writeSettings(join(root, app), { OKFFS_APP: app });
+    boards.push(writeSettings(join(root, app), { OKFFS_APP: app }).OKFFS_PROJECT_ID);
     files.push(`${app}/${CLOUD_SETTINGS_FILE}`);
   }
 
@@ -83,7 +84,7 @@ export function runCloudSetup(args: string[] = [], cwd: string = process.cwd()):
   if (withWorkflow) {
     const path = join(root, CLOUD_WORKFLOW_PATH);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, cloudWorkflow(keptBranches(values.OKFFS_BASE_BRANCH, values.OKFFS_PROTECTED_BRANCH)), "utf8");
+    writeFileSync(path, cloudWorkflow(keptBranches(values.OKFFS_BASE_BRANCH, values.OKFFS_PROTECTED_BRANCH), allowedBoards(...boards)), "utf8");
     files.push(CLOUD_WORKFLOW_PATH);
   }
 

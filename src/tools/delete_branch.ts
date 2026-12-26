@@ -2,6 +2,7 @@ import { z } from "zod";
 import { addIssueComment, deleteBranch, deleteBranchInCloud, closeIssue, owner, repo } from "../github.js";
 import { isCloudSession, localFallback, notAnIssueBranchNote } from "../cloud.js";
 import { keptBranches } from "../cloud_workflow.js";
+import { issueNumberFromBranch } from "../branch.js";
 import { config } from "../config.js";
 
 export const name = "delete_branch";
@@ -15,9 +16,9 @@ export const inputSchema = z.object({
 });
 
 export async function handler(input: z.infer<typeof inputSchema>) {
-  const issueNumber = parseInt(input.branch_name.split("-")[0], 10);
+  const issueNumber = issueNumberFromBranch(input.branch_name);
 
-  if (Number.isNaN(issueNumber)) {
+  if (issueNumber === null) {
     return {
       content: [{
         type: "text" as const,
@@ -35,21 +36,23 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     };
   }
 
-  // A cloud session may refuse the deletion (#373), so there try it before
-  // writing it down. Elsewhere the comment still goes first.
-  const note = isCloudSession() ? await deleteBranchInCloud(input.branch_name) : null;
+  // The comment always goes first. A cloud session may still refuse the deletion
+  // (#373), so there it says what okffs is doing, not that it is done.
+  const cloud = isCloudSession();
+  await addIssueComment(
+    issueNumber,
+    cloud
+      ? `Deleting branch \`${input.branch_name}\` and closing this issue via okffs.`
+      : `Branch \`${input.branch_name}\` was deleted. No working branch remains for this issue. Issue closed via okffs.`
+  );
+  const note = cloud ? await deleteBranchInCloud(input.branch_name) : await deleteBranch(input.branch_name);
   if (note) {
-    await addIssueComment(issueNumber, `Issue closed via okffs. ${note}`);
+    await addIssueComment(issueNumber, note);
     await closeIssue(issueNumber);
     const fallback = localFallback("delete_branch", { branch_name: input.branch_name, confirmed: true });
     return { content: [{ type: "text" as const, text: `Issue #${issueNumber} closed.\n⚠️ ${note}\n${fallback}` }] };
   }
 
-  await addIssueComment(
-    issueNumber,
-    `Branch \`${input.branch_name}\` was deleted. No working branch remains for this issue. Issue closed via okffs.`
-  );
-  if (!isCloudSession()) await deleteBranch(input.branch_name);
   await closeIssue(issueNumber);
 
   // No changelog fragment here: deleting a branch is cleanup, not a functionality

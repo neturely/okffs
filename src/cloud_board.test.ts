@@ -5,11 +5,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
-import { cloudWorkflow } from "./cloud_workflow.js";
+import { allowedBoards, cloudWorkflow } from "./cloud_workflow.js";
 
 // The board job's own script, run for real against a stand-in GitHub.
 
-const script = cloudWorkflow([]).split("\n  board:\n")[1].split("        run: |\n")[1].split("\n").map((l) => l.slice(10)).join("\n");
+const script = cloudWorkflow([], ["PVT_1"]).split("\n  board:\n")[1].split("        run: |\n")[1].split("\n").map((l) => l.slice(10)).join("\n");
 
 const LOCKED = { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } };
 const PROJECT = {
@@ -39,7 +39,7 @@ function run(request: BoardRequest, world: World = {}) {
     environment: world.environment ?? LOCKED,
     policies: { branch_policies: (world.branches ?? ["develop"]).map((name) => ({ name })) },
     set: { data: { project: PROJECT, content: { projectItems: { nodes: world.items ?? [] } } } },
-    list: { data: { repository: { issues: { nodes: [{ number: 7, projectItems: { nodes: [], pageInfo: { hasNextPage: false } } }] } } } },
+    list: { data: { repository: { issues: { nodes: [{ number: 7, projectItems: { nodes: [{ project: { id: "PVT_2" } }, { project: { id: "PVT_1" } }], pageInfo: { hasNextPage: false } } }] } } } },
     add: { data: { addProjectV2ItemById: { item: { id: "I_new" } } } },
     status: world.graphqlStatus ?? 200,
   };
@@ -65,7 +65,7 @@ function run(request: BoardRequest, world: World = {}) {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH, NODE_OPTIONS: `--require ${join(dir, "stub.cjs")}`, GITHUB_REPOSITORY: "o/r", DEFAULT_BRANCH: "develop", PRIVATE: "false",
-        BOARD_TOKEN: "board-token", READ_TOKEN: "read-token", SETUP_URL: "setup-url", REQUEST: JSON.stringify(request), KEY: key.publicKey, ...world.env,
+        BOARDS: "PVT_1 PVT_3", BOARD_TOKEN: "board-token", READ_TOKEN: "read-token", SETUP_URL: "setup-url", REQUEST: JSON.stringify(request), KEY: key.publicKey, ...world.env,
       },
     });
   } catch (err) {
@@ -110,7 +110,20 @@ bash("board contents never appear readable in the log", () => {
 });
 
 bash("lists the open issues' cards", () => {
-  assert.equal(run({ op: "list", project: "PVT_1" }).answer[0].number, 7);
+  const [issue] = run({ op: "list", project: "PVT_1" }).answer;
+  assert.equal(issue.number, 7);
+  assert.deepEqual(issue.projectItems.nodes, [{ project: { id: "PVT_1" } }], "other boards stay out of the answer");
+});
+
+bash("only the boards named in the workflow file can be used", () => {
+  for (const env of [{ BOARDS: "PVT_1" }, { BOARDS: "" }]) {
+    for (const request of [set({ project: "PVT_2" }), { op: "list", project: "PVT_2" } as const]) {
+      const r = run(request, { items: onBoard, env });
+      assert.match(r.out, /isn't set up for this board/);
+      assert.deepEqual(r.mutations, []);
+    }
+  }
+  assert.match(cloudWorkflow([], allowedBoards("PVT_1", undefined, "PVT_1", 'x" $(id)', "PVT_3")), /BOARDS: "PVT_1 PVT_3"\n/);
 });
 
 bash("a public repo's token must be locked to the default branch", () => {

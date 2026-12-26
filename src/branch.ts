@@ -30,6 +30,12 @@ export function buildBranchName(
   return idSlug ? `${issueNumber}-${idSlug}-${slug}` : `${issueNumber}-${slug}`;
 }
 
+/** The issue number an okffs branch name starts with (`42-…`), or null for any other branch. */
+export function issueNumberFromBranch(branch: string): number | null {
+  const m = branch.match(/^([1-9]\d*)(?:-|$)/);
+  return m ? Number(m[1]) : null;
+}
+
 // A branch is "untouched" when it carries no real work — either no commits ahead
 // of base, or only okffs's empty init commit (create_issue under OKFFS_AUTO_PR
 // pushes `chore: init branch for #N` so the branch diverges enough to open a

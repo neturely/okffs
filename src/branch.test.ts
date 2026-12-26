@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slugify, buildBranchName, isUntouchedBranch } from "./branch.js";
+import { slugify, buildBranchName, issueNumberFromBranch, isUntouchedBranch } from "./branch.js";
 
 // config.identifier may be set by the repo's own .env, so every buildBranchName
 // call passes the identifier explicitly rather than relying on the default.
@@ -34,4 +34,10 @@ test("isUntouchedBranch: only init commits (or none) count as untouched", () => 
   assert.equal(isUntouchedBranch([init]), true);
   assert.equal(isUntouchedBranch([init, work]), false);
   assert.equal(isUntouchedBranch([work]), false);
+});
+
+test("issueNumberFromBranch needs the whole prefix to be a number", () => {
+  assert.equal(issueNumberFromBranch("42-add-hero"), 42);
+  assert.equal(issueNumberFromBranch("42"), 42);
+  for (const other of ["42feature-work", "0.15.0-fix", "0-x", "feature-42", "2fa/login", ""]) assert.equal(issueNumberFromBranch(other), null, other);
 });

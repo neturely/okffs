@@ -22,7 +22,7 @@ import {
   type InitialStatusResult,
   type BoardFieldOutcome,
 } from "../board.js";
-import { createIssueBranch, branchFailedNote } from "../issue_branch_create.js";
+import { createIssueBranch } from "../issue_branch_create.js";
 import { applyIssueType } from "../issue_types.js";
 import { resolveIssueBody } from "../issue_body.js";
 
@@ -182,12 +182,10 @@ export async function handler(input: z.infer<typeof inputSchema>) {
     let branchNote = branchName ? `Branch: \`${branchName}\`` : `Branch: ${epicNoBranchNote()}`;
     let body = taskBody;
     if (branchName) {
-      const outcome = await createIssueBranch(issue.number, branchName, ref.object.sha, taskBody);
+      const outcome = await createIssueBranch(issue.number, branchName, { branch: defaultBranch, sha: ref.object.sha }, taskBody);
       body = outcome.body;
-      if (outcome.error) {
-        branchNote = branchFailedNote(issue.number, branchName, defaultBranch, outcome.error);
-        branchName = null; // nothing to push to or open a draft PR from
-      }
+      if (outcome.note) branchNote = outcome.note;
+      if (!outcome.created) branchName = null; // nothing to push to or open a draft PR from
     }
 
     // Native Issue Type — non-fatal per task, surfaced in the result below.
