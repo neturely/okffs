@@ -5,6 +5,20 @@ See [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [9.9.9] - 2026-12-26
+### Changed
+- okffs's own releases are now tagged and published automatically when a new version is merged to `main` ([#378](https://github.com/neturely/okffs/issues/378))
+- Align CLAUDE.md with the global rules ([#370](https://github.com/neturely/okffs/issues/370))
+### Added
+- **Beta:** okffs works in Claude cloud sessions, including project threads. This part is still being tested; local use is unchanged. Run `okffs setup --cloud` once per repo. The Projects board, tags and branch deletion are blocked there, and okffs says so ([#373](https://github.com/neturely/okffs/issues/373))
+- `okffs tools` and `okffs call <tool>` run any okffs tool from a shell ([#373](https://github.com/neturely/okffs/issues/373))
+### Fixed
+- Cloud test A renamed, safe to delete ([#382](https://github.com/neturely/okffs/issues/382))
+- Tools report what actually happened: a PR that is still a draft is no longer called ready, and a failed branch no longer hides the issue that was created ([#374](https://github.com/neturely/okffs/issues/374))
+### Security
+- Upgrade dependencies to clear all `npm audit` advisories, including zod 3 → 4 (tool schemas now come from zod's built-in JSON Schema output, so `zod-to-json-schema` is gone)
+- `.gitignore` covers every `.env` variant and backup on `develop` too, matching `main` ([#264](https://github.com/neturely/okffs/pull/264))
+
 ## [0.15.0] - 2026-11-03
 ### Added
 - `get_pr_checks` watches a deploy: `ref` (tag/branch/sha), bounded `wait_for_checks`, and `log_match` to confirm a line (e.g. a migration) appeared in the run's log ([#362](https://github.com/neturely/okffs/issues/362))
@@ -244,7 +258,8 @@ See [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `create_pull_request` commits the updated CHANGELOG onto the branch and pushes the branch before opening the PR, with non-blocking error handling ([#38](https://github.com/2b9sa2owa/okffs/issues/38)).
 - All git operations now run via `execFileSync` with argument arrays (no shell), removing command-injection risk from branch names and commit hints; tools also checkout the target branch before committing/pushing and restore the original branch afterward.
 
-[Unreleased]: https://github.com/neturely/okffs/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/neturely/okffs/compare/v9.9.9...HEAD
+[9.9.9]: https://github.com/neturely/okffs/compare/v0.15.0...v9.9.9
 [0.15.0]: https://github.com/neturely/okffs/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/neturely/okffs/compare/v0.13.2...v0.14.0
 [0.13.2]: https://github.com/neturely/okffs/compare/v0.13.1...v0.13.2

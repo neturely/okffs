@@ -1,0 +1,22 @@
+# ══════════════════════ okffs:env:start ══════════════════════
+# Managed by `okffs setup` — regenerated on every run; set these via
+# `okffs setup`, not by hand. Your own variables and comments OUTSIDE this
+# block are left untouched.
+# okffs:configured-version=0.15.0
+
+# 2. Branching
+OKFFS_BASE_BRANCH=okffs-cloud-test-base
+OKFFS_PROTECTED_BRANCH=okffs-cloud-test-protected
+OKFFS_IDENTIFIER=cloudtest
+
+# 4. Pull requests & merging
+OKFFS_AUTO_PR=true
+OKFFS_AUTO_MERGE_BASE=true
+
+# 5. Docs & changelog
+OKFFS_UPDATE_DOCS=true
+
+# 6. PR review
+OKFFS_RESOLVE_THREADS=true
+
+# ═══════════════════════ okffs:env:end ════════════════════════
