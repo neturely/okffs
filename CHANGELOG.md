@@ -5,6 +5,29 @@ See [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-26
+### Changed
+- `delete_branch` gives a clear answer for a branch without an issue number in its name: nothing is deleted, and it says how to delete the branch yourself
+- okffs's own releases are now tagged and published automatically when a new version is merged to `main` ([#378](https://github.com/neturely/okffs/issues/378))
+- Align CLAUDE.md with the global rules ([#370](https://github.com/neturely/okffs/issues/370))
+### Added
+- In the commands and files it gives you for the cloud, a preview version of okffs points at `@neturely/okffs@next`. Running `okffs setup --cloud` with a stable version moves the files back to `@latest`
+- **Beta:** in Claude cloud sessions, okffs sets Priority and Effort on the issue itself, so they no longer need a Projects board or any settings ([#413](https://github.com/neturely/okffs/issues/413))
+- Add Getting help section to README ([#411](https://github.com/neturely/okffs/issues/411))
+- **Beta:** okffs can move and add cards and read columns on a GitHub Projects board from Claude cloud sessions. **You need to set this up:** save a GitHub token for the board once, in an environment only your default branch can use. Follow [the steps](https://github.com/neturely/okffs#the-projects-board-from-the-cloud) ([#406](https://github.com/neturely/okffs/issues/406))
+- **Beta:** okffs can create tags and releases and delete branches from Claude cloud sessions. **You need to turn this on:** `okffs setup --cloud` writes `.github/workflows/okffs-cloud.yml`, and it works once you merge that file into your default branch. Claude's cloud blocks these steps on purpose, so read [what it allows](https://github.com/neturely/okffs#claude-cloud-sessions-beta) first ([#402](https://github.com/neturely/okffs/issues/402))
+- When a step can't be done from the cloud, okffs gives the command to run with okffs on your own computer ([#402](https://github.com/neturely/okffs/issues/402))
+- **Beta:** okffs works in Claude cloud sessions, including project threads. This part is still being tested. If you don't use Claude in the cloud, nothing changes and there is nothing to set up. **You need to set this up:** run `okffs setup --cloud` once per repo and merge the files it writes. ([#373](https://github.com/neturely/okffs/issues/373))
+- `okffs tools` and `okffs call <tool>` run any okffs tool from a shell ([#373](https://github.com/neturely/okffs/issues/373))
+### Fixed
+- Committing, opening a pull request and `OKFFS_AUTO_PR` drafts work in a clone that follows only one branch (`git clone --depth 1` or `--single-branch`)
+- `prepare_release` works when `package.json` is written without spaces ([#400](https://github.com/neturely/okffs/issues/400))
+- Tools report what actually happened: a PR that is still a draft is no longer called ready, and a failed branch no longer hides the issue that was created ([#374](https://github.com/neturely/okffs/issues/374))
+### Security
+- Upgrade dependencies to clear all `npm audit` advisories, including zod 3 → 4 (tool schemas now come from zod's built-in JSON Schema output, so `zod-to-json-schema` is gone)
+- The npm package now contains only the files listed in `package.json`, so a stray file such as an `.env` backup can't be packed from a working folder. No published version contained one.
+- `.gitignore` covers every `.env` variant and backup on `develop` too, matching `main` ([#264](https://github.com/neturely/okffs/pull/264))
+
 ## [0.15.0] - 2026-11-03
 ### Added
 - `get_pr_checks` watches a deploy: `ref` (tag/branch/sha), bounded `wait_for_checks`, and `log_match` to confirm a line (e.g. a migration) appeared in the run's log ([#362](https://github.com/neturely/okffs/issues/362))
@@ -244,7 +267,8 @@ See [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `create_pull_request` commits the updated CHANGELOG onto the branch and pushes the branch before opening the PR, with non-blocking error handling ([#38](https://github.com/2b9sa2owa/okffs/issues/38)).
 - All git operations now run via `execFileSync` with argument arrays (no shell), removing command-injection risk from branch names and commit hints; tools also checkout the target branch before committing/pushing and restore the original branch afterward.
 
-[Unreleased]: https://github.com/neturely/okffs/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/neturely/okffs/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/neturely/okffs/compare/v0.16.0-rc.0...v0.16.0
 [0.15.0]: https://github.com/neturely/okffs/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/neturely/okffs/compare/v0.13.2...v0.14.0
 [0.13.2]: https://github.com/neturely/okffs/compare/v0.13.1...v0.13.2
