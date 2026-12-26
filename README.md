@@ -185,15 +185,38 @@ The files are committed, so check them before merging, especially in a public re
 **Tags, releases and deleting branches.** Claude's cloud [blocks these for every tool](https://code.claude.com/docs/en/cloud-environments#github-proxy) on purpose. The `okffs-cloud.yml` workflow lets okffs ask GitHub Actions to do them instead, so merging that file is your decision to allow them. Set up okffs before this existed? Run the setup command again to get the file.
 
 - It works once the file is on the repo's **default branch**. Delete the file to turn it off, or run setup with `--no-workflow` to leave it out.
-- It accepts only those three steps. It never deletes the default branch, your base or protected branches, or `main`, `master` and `develop`. okffs still asks for confirmation before deleting.
+- Besides board changes (below), it accepts only those three steps. It never deletes the default branch, your base or protected branches, or `main`, `master` and `develop`. okffs still asks for confirmation before deleting.
 - Each step usually takes 15 to 40 seconds. In a private repo it uses your GitHub Actions minutes.
 - GitHub doesn't start other workflows for a tag made this way. If you publish when a tag is pushed, start that workflow by hand, or publish when a release reaches `main` instead.
 
-**What can't work in the cloud yet:** moving or adding cards on the Projects board. Priority, Effort and Issue Type still work.
+### The Projects board from the cloud
 
-**When a cloud step can't be done,** okffs on your own computer still can. okffs gives Claude the exact command. Claude runs it there if it can reach your computer (for example with Remote Control), and otherwise gives it to you. For this you need a copy of the repo on that computer with Node.js 20.12 or newer, and okffs signed in to GitHub there through `.env` or `gh auth login`. Board moves also need your board settings in that `.env`, and tagging needs `OKFFS_TAG_RELEASE=true`.
+Skip this if you don't use a GitHub Projects board. Priority, Effort and Issue Type can work without it.
 
-**Running a tool from the shell** works anywhere: `npx @neturely/okffs tools` lists the tools, and `npx @neturely/okffs call get_issue '{"issue_number": 42}'` runs one.
+Claude's cloud can't reach the board, and GitHub's built-in workflow token has no access to Projects. So the same `okffs-cloud.yml` workflow needs a token of yours, saved once on GitHub. **Never paste this token into Claude.**
+
+1. [Create a fine-grained token](https://github.com/settings/personal-access-tokens/new?name=okffs+board&description=Lets+okffs+move+cards+from+Claude+cloud+sessions&expires_in=90&organization_projects=write). Choose the organization that owns the board as the resource owner, and check that **Organization permissions → Projects** is set to **Read and write**. For a private repo, also select that repo and add **Repository permissions → Issues: Read-only**. Copy the token.
+2. In your repo, open **Settings → Environments → New environment** and name it `okffs-board`.
+3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add your default branch only. This keeps a workflow on any other branch from reading the token.
+4. Under **Environment secrets**, add a secret named `OKFFS_BOARD_TOKEN` and paste the token there.
+
+Things to know:
+
+- **Protect your default branch.** Anyone who can push to it directly could change the workflow and read the token.
+- The token can change every Projects board you can edit in that organization, not only this one. GitHub can't limit it to one board.
+- In a public repo, okffs refuses to use the token until step 3 is done. The run's log shows the issue number and the column or priority you asked for, but what okffs reads from the board is encrypted.
+- Private repos on GitHub's Free plan can't have environment secrets. There you can save `OKFFS_BOARD_TOKEN` as a normal repository secret, but any workflow in the repo can then read it.
+- A board owned by a personal account needs a [classic token](https://github.com/settings/tokens/new?scopes=project&description=okffs+board) with the `project` scope, because fine-grained tokens can't reach those boards.
+- When the token expires, okffs says so. Make a new one and replace the secret.
+- `list_issues` also takes 15 to 40 seconds longer from the cloud, because the columns come through the workflow.
+
+### When a cloud step can't be done
+
+okffs on your own computer still can. okffs gives Claude the exact command. Claude runs it there if it can reach your computer (for example with Remote Control), and otherwise gives it to you. For this you need a copy of the repo on that computer with Node.js 20.12 or newer, and okffs signed in to GitHub there through `.env` or `gh auth login`. Board moves also need your board settings in that `.env`, and tagging needs `OKFFS_TAG_RELEASE=true`.
+
+### Running a tool from the shell
+
+This works anywhere: `npx @neturely/okffs tools` lists the tools, and `npx @neturely/okffs call get_issue '{"issue_number": 42}'` runs one.
 
 ## Configuration
 

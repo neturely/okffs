@@ -251,7 +251,7 @@ export async function handler(input: z.infer<typeof inputSchema>) {
   lines.push(
     ...renderBoardLines({
       addedToBoard,
-      boardUnavailable: Boolean(boardAdd && !boardAdd.itemId),
+      boardUnavailable: boardAdd?.unavailable,
       boardError,
       requestedPriority: resolvedPriority,
       priority: boardAdd?.priority ?? null,

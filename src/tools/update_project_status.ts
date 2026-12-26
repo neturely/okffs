@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { config } from "../config.js";
 import { CloudUnavailableError, localFallback } from "../cloud.js";
-import { getProjectItemForIssue, getProjectMetadata, setProjectFieldValue } from "../projects.js";
+import { getProjectItemForIssue, getProjectMetadata, setBoardFieldsInCloud, setProjectFieldValue } from "../projects.js";
 
 export const name = "update_project_status";
 
@@ -29,12 +29,31 @@ const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 
 export async function handler(input: z.infer<typeof inputSchema>) {
   try {
-    return await moveCard(input);
+    try {
+      return await moveCard(input);
+    } catch (err) {
+      if (err instanceof CloudUnavailableError) return await moveCardInCloud(input);
+      throw err;
+    }
   } catch (err) {
     // Expected in a Claude cloud session (#373); every other failure still throws.
     if (err instanceof CloudUnavailableError) return text(`Issue #${input.issue_number} not moved. ${err.message}\n${localFallback(name, input)}`);
     throw err;
   }
+}
+
+const notOnBoard = (issueNumber: number) =>
+  text(
+    `Issue #${issueNumber} is not on the project board. Add it first (create_issue with ` +
+      "OKFFS_PROJECT_AUTO_ADD=true, or add it to the board manually)."
+  );
+
+async function moveCardInCloud(input: z.infer<typeof inputSchema>) {
+  const { onBoard, fields } = await setBoardFieldsInCloud(input.issue_number, { Status: input.status }, false);
+  if (!onBoard) return notOnBoard(input.issue_number);
+  const answer = fields.Status;
+  if (answer && "applied" in answer) return text(`Issue #${input.issue_number} moved to "${input.status}".`);
+  return text(`Issue #${input.issue_number} not moved: ${answer && "skipped" in answer ? answer.skipped : "the board's Status field has no columns."}`);
 }
 
 async function moveCard(input: z.infer<typeof inputSchema>) {
@@ -46,10 +65,7 @@ async function moveCard(input: z.infer<typeof inputSchema>) {
 
   const itemId = await getProjectItemForIssue(issueNumber);
   if (!itemId) {
-    return text(
-      `Issue #${issueNumber} is not on the project board. Add it first (create_issue with ` +
-        "OKFFS_PROJECT_AUTO_ADD=true, or add it to the board manually)."
-    );
+    return notOnBoard(issueNumber);
   }
 
   const meta = await getProjectMetadata();

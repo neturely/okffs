@@ -9,7 +9,8 @@
 // `boardError`. Field writes are always non-fatal.
 
 import { config } from "./config.js";
-import { BOARD_UNAVAILABLE, CloudUnavailableError } from "./cloud.js";
+import { CloudUnavailableError } from "./cloud.js";
+import type { BoardFieldAnswer } from "./cloud_board.js";
 import { setIssueFieldByName, summarizeGitHubError } from "./github.js";
 import {
   addIssueToProject,
@@ -17,6 +18,7 @@ import {
   setProjectFieldValue,
   getOrgIssueField,
   setIssueFieldSingleSelect,
+  setBoardFieldsInCloud,
   type ProjectMetadata,
 } from "./projects.js";
 
@@ -24,7 +26,8 @@ import {
 export type BoardFieldOutcome = { applied: string } | { skipped: string };
 
 export interface BoardAddResult {
-  itemId: string | null; // null when the board is unreachable from a cloud session (#373)
+  itemId: string | null; // null when a cloud session couldn't reach the board (#373)
+  unavailable?: string; // why, when itemId is null
   priority: BoardFieldOutcome | null; // null when no priority was requested
   effort: BoardFieldOutcome | null;
 }
@@ -134,10 +137,48 @@ async function applyIssueField(issueNumber: number, label: string, value: string
   }
 }
 
+// A card reached through okffs's workflow has no item id here, so the issue
+// number stands in for it.
+const CLOUD_ITEM = /^cloud:(\d+)$/;
+
+async function addIssueToBoardInCloud(
+  issueNumber: number,
+  opts: { priority?: string | null; effort?: string | null }
+): Promise<BoardAddResult> {
+  const wanted: Record<string, string> = {};
+  if (opts.priority) wanted.Priority = opts.priority;
+  if (opts.effort) wanted.Effort = opts.effort;
+
+  let answers: Record<string, BoardFieldAnswer> = {};
+  let unavailable: string | undefined;
+  try {
+    answers = (await setBoardFieldsInCloud(issueNumber, wanted, true)).fields;
+  } catch (err) {
+    if (!(err instanceof CloudUnavailableError)) throw err;
+    unavailable = err.message;
+  }
+  const outcome = async (label: string): Promise<BoardFieldOutcome | null> => {
+    if (!wanted[label]) return null;
+    const answer = answers[label];
+    return answer && !("orgField" in answer) ? answer : applyIssueField(issueNumber, label, wanted[label]);
+  };
+  return { itemId: unavailable ? null : `cloud:${issueNumber}`, unavailable, priority: await outcome("Priority"), effort: await outcome("Effort") };
+}
+
+/** Put a pull request's card on the board from a cloud session. Returns the lines to report. */
+export async function boardPullRequestInCloud(prNumber: number, status: string | null): Promise<string[]> {
+  const { fields } = await setBoardFieldsInCloud(prNumber, status ? { Status: status } : {}, true);
+  const lines = ["Added the PR to the project board."];
+  if (fields.Status && "applied" in fields.Status) lines.push(`Moved the card to "${status}".`);
+  else if (fields.Status) lines.push(`⚠️ The card wasn't moved to "${status}": ${"skipped" in fields.Status ? fields.Status.skipped : "the Status field has no columns."}`);
+  return lines;
+}
+
 // Add an issue to the configured board and set Priority/Effort. Throws if the add
 // itself fails (caller catches into boardError). Field writes never throw.
-// In a Claude cloud session the board can't be reached at all: itemId is null, and
-// Priority/Effort are set on the issue itself (REST Issue Fields) instead (#373).
+// A Claude cloud session goes through okffs's workflow instead. When that isn't
+// possible either, itemId is null and Priority/Effort are set on the issue itself
+// (REST Issue Fields) (#373).
 // Does NOT set the initial Status — that must run after any draft PR (see
 // applyInitialStatus) so it wins GitHub's linked-PR "In Progress" promotion (#103).
 export async function addIssueToBoard(
@@ -150,11 +191,7 @@ export async function addIssueToBoard(
     itemId = await addIssueToProject(issueNodeId);
   } catch (err) {
     if (!(err instanceof CloudUnavailableError)) throw err;
-    return {
-      itemId: null,
-      priority: opts.priority ? await applyIssueField(issueNumber, "Priority", opts.priority) : null,
-      effort: opts.effort ? await applyIssueField(issueNumber, "Effort", opts.effort) : null,
-    };
+    return addIssueToBoardInCloud(issueNumber, opts);
   }
   let priority: BoardFieldOutcome | null = null;
   let effort: BoardFieldOutcome | null = null;
@@ -179,6 +216,12 @@ export async function applyInitialStatus(itemId: string | null): Promise<Initial
   if (!config.projectInitialStatus) return { applied: null, skipped: null };
   const wanted = config.projectInitialStatus;
   try {
+    const cloud = itemId.match(CLOUD_ITEM);
+    if (cloud) {
+      const answer = (await setBoardFieldsInCloud(Number(cloud[1]), { Status: wanted }, true)).fields.Status;
+      if (answer && "applied" in answer) return { applied: wanted, skipped: null };
+      return { applied: null, skipped: answer && "skipped" in answer ? answer.skipped : "the board's Status field has no columns." };
+    }
     const meta = await getProjectMetadata();
     const optionId = meta.statusFieldId ? meta.statusOptions.get(wanted) : undefined;
     if (meta.statusFieldId && optionId) {
@@ -202,7 +245,7 @@ export async function applyInitialStatus(itemId: string | null): Promise<Initial
 // (batch tools nest board lines under their per-issue entry).
 export function renderBoardLines(args: {
   addedToBoard: boolean;
-  boardUnavailable?: boolean; // cloud session: fields set on the issue, no card placed
+  boardUnavailable?: string; // cloud session: why no card was placed; fields may be set on the issue
   boardError: string | null;
   requestedPriority?: string | null;
   priority: BoardFieldOutcome | null;
@@ -224,7 +267,7 @@ export function renderBoardLines(args: {
     if (args.addedToBoard) {
       lines.push(`${ind}Board: added to the project${bits.length ? ` (${bits.join(", ")})` : ""}`);
     } else {
-      lines.push(`${ind}Board: skipped — ${BOARD_UNAVAILABLE}`);
+      lines.push(`${ind}Board: skipped — ${args.boardUnavailable}`);
       if (bits.length) lines.push(`${ind}Set on the issue: ${bits.join(", ")}`);
     }
 

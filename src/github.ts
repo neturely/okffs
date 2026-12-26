@@ -20,6 +20,7 @@ import {
   type RestReview,
   type RestReviewComment,
 } from "./cloud.js";
+import { newAnswerKey, readAnswer, type BoardRequest } from "./cloud_board.js";
 import { CLOUD_WORKFLOW_FILE, keptBranches, runStep, type CloudStep, type CloudStepResult } from "./cloud_workflow.js";
 
 const BASE = "https://api.github.com";
@@ -434,12 +435,30 @@ async function runCloudStep(step: CloudStep): Promise<CloudStepResult> {
       return run.status === "completed" ? run.conclusion ?? "unknown" : null;
     },
     stopReason: async (id) => {
-      const { jobs } = await request<{ jobs: Array<{ id: number }> }>(`${actions}/runs/${id}/jobs`);
-      if (!jobs[0]) return null;
-      const notes = await request<Array<{ title: string | null; message: string }>>(`/repos/${owner}/${repo}/check-runs/${jobs[0].id}/annotations`);
+      const job = await cloudJobId(id);
+      if (job === null) return null;
+      const notes = await request<Array<{ title: string | null; message: string }>>(`/repos/${owner}/${repo}/check-runs/${job}/annotations`);
       return notes.find((n) => n.title === "okffs")?.message ?? null;
     },
   });
+}
+
+/** The job that ran in one of okffs's workflow runs (the other one is skipped). */
+async function cloudJobId(runId: number): Promise<number | null> {
+  const { jobs } = await request<{ jobs: Array<{ id: number; conclusion: string | null }> }>(`/repos/${owner}/${repo}/actions/runs/${runId}/jobs`);
+  return jobs.find((j) => j.conclusion !== "skipped")?.id ?? null;
+}
+
+/** Read or change the Projects board through okffs's workflow, from a cloud session only. Throws CloudUnavailableError with the reason. */
+export async function runBoardRequest<T>(board: BoardRequest): Promise<T> {
+  const { publicKey, privateKey } = newAnswerKey();
+  const name = board.op === "set" ? `#${board.number}` : "open issues";
+  const result = await runCloudStep({ step: "board", name, request: board, key: publicKey });
+  if (!result.ok) throw new CloudUnavailableError(result.why);
+  const job = await cloudJobId(result.runId);
+  const answer = job === null ? null : readAnswer<T>(await getActionsJobLog(job), privateKey);
+  if (answer === null) throw new CloudUnavailableError("The board step ran, but its answer couldn't be read. Check the board before trying again.");
+  return answer;
 }
 
 /**
