@@ -191,6 +191,16 @@ export function branchNotDeletedNote(owner: string, repo: string, branch: string
   return `${closed}Branch \`${branch}\` was not deleted. ${why} To delete it by hand: ${branchesUrl(owner, repo, branch)}`;
 }
 
+/** delete_branch's answer for a branch that belongs to no issue: refuse, and say how to delete it. */
+export function notAnIssueBranchNote(owner: string, repo: string, branch: string, keep: string[], cloud = isCloudSession()): string {
+  const refused = `[okffs] \`${branch}\` doesn't start with an issue number, so it isn't an okffs issue branch. Nothing was deleted.`;
+  if (keep.includes(branch)) return `${refused} It is one of the repo's main branches, so leave it in place.`;
+  const how = cloud
+    ? `delete it on GitHub: ${branchesUrl(owner, repo, branch)} (a Claude cloud session can't push a branch deletion)`
+    : `run: git push origin --delete '${branch.replace(/'/g, "'\\''")}'`;
+  return `${refused}\nIf the user does want this branch gone, ${how}`;
+}
+
 /**
  * What to do when a step can't be done from the cloud (#402): okffs on the
  * user's own computer has none of the cloud's limits. For the agent, so it
